@@ -2,14 +2,20 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Foundation\Auth\User as Authenticatable;
+use Illuminate\Support\Facades\Storage;
 use Laravel\Sanctum\HasApiTokens;
 
 class Worker extends Authenticatable
 {
     use HasApiTokens, HasFactory;
+
+    public const STATUS_PENDING = 'pending';
+    public const STATUS_APPROVED = 'approved';
+    public const STATUS_REJECTED = 'rejected';
 
     protected $fillable = [
         'profession_id',
@@ -20,6 +26,9 @@ class Worker extends Authenticatable
         'region',
         'proof_document',
         'is_verified',
+        'verification_status',
+        'rejection_reason',
+        'reviewed_at',
         'availability_status',
     ];
 
@@ -27,16 +36,71 @@ class Worker extends Authenticatable
         'password',
     ];
 
+    protected $appends = [
+        'avatar_url',
+        'proof_document_url',
+    ];
+
     protected function casts(): array
     {
         return [
             'password' => 'hashed',
             'is_verified' => 'boolean',
+            'reviewed_at' => 'datetime',
         ];
     }
 
     public function profession(): BelongsTo
     {
         return $this->belongsTo(Profession::class);
+    }
+
+    public function getAvatarUrlAttribute(): ?string
+    {
+        return $this->avatar ? url(Storage::url($this->avatar)) : null;
+    }
+
+    public function getProofDocumentUrlAttribute(): ?string
+    {
+        return $this->proof_document ? url(Storage::url($this->proof_document)) : null;
+    }
+
+    /**
+     * الفنيون الموثقون والمعتمدون فقط (للنتائج العامة للعملاء).
+     */
+    public function scopeVerified(Builder $query): Builder
+    {
+        return $query
+            ->where('is_verified', true)
+            ->where('verification_status', self::STATUS_APPROVED);
+    }
+
+    /**
+     * الفنيون غير الموثقين (قيد المراجعة أو المرفوضون) لعرضهم في لوحة المدير.
+     */
+    public function scopeUnverified(Builder $query): Builder
+    {
+        return $query->where('is_verified', false);
+    }
+
+    /**
+     * البحث والتصفية حسب التخصص والمنطقة وكلمة البحث.
+     */
+    public function scopeFilter(Builder $query, array $filters): Builder
+    {
+        return $query
+            ->when(! empty($filters['profession_id']), function (Builder $q) use ($filters) {
+                $q->where('profession_id', $filters['profession_id']);
+            })
+            ->when(! empty($filters['region']), function (Builder $q) use ($filters) {
+                $q->where('region', 'like', '%' . trim($filters['region']) . '%');
+            })
+            ->when(! empty($filters['search']), function (Builder $q) use ($filters) {
+                $term = '%' . trim($filters['search']) . '%';
+                $q->where(function (Builder $sub) use ($term) {
+                    $sub->where('name', 'like', $term)
+                        ->orWhere('region', 'like', $term);
+                });
+            });
     }
 }
