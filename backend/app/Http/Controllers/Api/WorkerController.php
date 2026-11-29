@@ -4,8 +4,11 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Http\Requests\RegisterWorkerRequest;
+use App\Http\Requests\RemoveWorkerAccountRequest;
 use App\Http\Requests\ReviewWorkerVerificationRequest;
 use App\Http\Requests\SearchWorkersRequest;
+use App\Http\Requests\UpdateWorkerAvailabilityRequest;
+use App\Http\Requests\UpdateWorkerProfileRequest;
 use App\Models\Worker;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -31,11 +34,13 @@ class WorkerController extends Controller
             'phone' => $data['phone'],
             'password' => $data['password'],
             'region' => $data['region'],
+            'bio' => null,
+            'experience_years' => 0,
             'avatar' => $avatarPath,
             'proof_document' => $proofDocumentPath,
             'is_verified' => false,
             'verification_status' => Worker::STATUS_PENDING,
-            'availability_status' => 'available',
+            'availability_status' => Worker::AVAILABILITY_AVAILABLE,
         ]);
 
         $worker->load('profession:id,name');
@@ -47,6 +52,8 @@ class WorkerController extends Controller
                 'name' => $worker->name,
                 'phone' => $worker->phone,
                 'region' => $worker->region,
+                'bio' => $worker->bio,
+                'experience_years' => $worker->experience_years,
                 'profession' => $worker->profession,
                 'avatar_url' => $worker->avatar ? Storage::url($worker->avatar) : null,
                 'proof_document_url' => Storage::url($worker->proof_document),
@@ -89,12 +96,84 @@ class WorkerController extends Controller
     }
 
     /**
-     * عرض الفنيين ووثائقهم للمدير بغرض مراجعة التوثيق (الافتراضي: غير الموثقين).
+     * عرض بيانات الملف المهني للفني (US-203).
+     */
+    public function show(Worker $worker): JsonResponse
+    {
+        $worker->load('profession:id,name');
+
+        return response()->json([
+            'message' => 'تم جلب بيانات الملف المهني بنجاح.',
+            'worker' => $this->formatWorkerProfile($worker),
+        ]);
+    }
+
+    /**
+     * تحديث البيانات المسموح بها في الملف المهني للفني مع منع تعديل حالة التوثيق (US-203).
+     */
+    public function updateProfile(UpdateWorkerProfileRequest $request, Worker $worker): JsonResponse
+    {
+        $data = $request->validated();
+
+        $allowedUpdates = array_intersect_key($data, array_flip([
+            'name',
+            'phone',
+            'profession_id',
+            'region',
+            'bio',
+            'experience_years',
+        ]));
+
+        if ($request->hasFile('avatar')) {
+            if ($worker->avatar && Storage::disk('public')->exists($worker->avatar)) {
+                Storage::disk('public')->delete($worker->avatar);
+            }
+
+            $allowedUpdates['avatar'] = $request->file('avatar')->store('workers/avatars', 'public');
+        }
+
+        if (! empty($allowedUpdates)) {
+            $worker->fill($allowedUpdates);
+            $worker->save();
+        }
+
+        $worker->refresh()->load('profession:id,name');
+
+        return response()->json([
+            'message' => 'تم تحديث بيانات الملف المهني وحفظها بنجاح.',
+            'worker' => $this->formatWorkerProfile($worker),
+        ]);
+    }
+
+    /**
+     * تغيير حالة التوفر للفني بين متاح ومشغول (US-203).
+     */
+    public function updateAvailability(UpdateWorkerAvailabilityRequest $request, Worker $worker): JsonResponse
+    {
+        $data = $request->validated();
+
+        $worker->availability_status = $data['availability_status'];
+        $worker->save();
+
+        $worker->refresh()->load('profession:id,name');
+
+        $statusLabel = $worker->availability_status === Worker::AVAILABILITY_AVAILABLE
+            ? 'متاح الآن لاستقبال الطلبات'
+            : 'مشغول حالياً';
+
+        return response()->json([
+            'message' => "تم تحديث حالة التوفر بنجاح إلى: {$statusLabel}.",
+            'worker' => $this->formatWorkerProfile($worker),
+        ]);
+    }
+
+    /**
+     * عرض الفنيين ووثائقهم للمدير بغرض مراجعة التوثيق وإدارة الحسابات (US-202 & US-203).
      */
     public function adminIndex(Request $request): JsonResponse
     {
         $validated = $request->validate([
-            'status' => ['nullable', 'string', Rule::in(['unverified', 'pending', 'rejected', 'approved', 'all'])],
+            'status' => ['nullable', 'string', Rule::in(['unverified', 'pending', 'rejected', 'approved', 'removed', 'all'])],
             'profession_id' => ['nullable', 'integer', 'exists:professions,id'],
             'region' => ['nullable', 'string', 'max:100'],
             'search' => ['nullable', 'string', 'max:120'],
@@ -105,7 +184,7 @@ class WorkerController extends Controller
 
         $status = $validated['status'] ?? 'unverified';
 
-        $query = Worker::query()
+        $query = ($status === 'removed' ? Worker::onlyTrashed() : Worker::query())
             ->with('profession:id,name')
             ->filter($validated);
 
@@ -114,7 +193,7 @@ class WorkerController extends Controller
             'pending' => $query->where('is_verified', false)->where('verification_status', Worker::STATUS_PENDING),
             'rejected' => $query->where('is_verified', false)->where('verification_status', Worker::STATUS_REJECTED),
             'approved' => $query->verified(),
-            'all' => null,
+            'removed', 'all' => null,
         };
 
         $workers = $query
@@ -124,19 +203,20 @@ class WorkerController extends Controller
             ->values();
 
         return response()->json([
-            'message' => 'تم جلب قائمة مراجعة وثائق الفنيين بنجاح.',
+            'message' => 'تم جلب قائمة مراجعة وثائق وحسابات الفنيين بنجاح.',
             'data' => $workers,
             'counts' => [
                 'unverified' => Worker::unverified()->count(),
                 'pending' => Worker::where('is_verified', false)->where('verification_status', Worker::STATUS_PENDING)->count(),
                 'rejected' => Worker::where('is_verified', false)->where('verification_status', Worker::STATUS_REJECTED)->count(),
                 'approved' => Worker::verified()->count(),
+                'removed' => Worker::onlyTrashed()->count(),
             ],
         ]);
     }
 
     /**
-     * اعتماد أو رفض توثيق حساب الفني من قِبل المدير.
+     * اعتماد أو رفض توثيق حساب الفني من قِبل المدير (US-202).
      */
     public function reviewVerification(ReviewWorkerVerificationRequest $request, Worker $worker): JsonResponse
     {
@@ -185,6 +265,31 @@ class WorkerController extends Controller
         ]);
     }
 
+    /**
+     * حذف حساب فني مخالف من قِبل المدير مع حفظ سبب الحذف (Soft Delete - US-203).
+     */
+    public function destroy(RemoveWorkerAccountRequest $request, Worker $worker): JsonResponse
+    {
+        $data = $request->validated();
+
+        $worker->forceFill([
+            'deletion_reason' => trim($data['deletion_reason']),
+            'availability_status' => Worker::AVAILABILITY_BUSY,
+        ])->save();
+
+        $worker->delete();
+
+        return response()->json([
+            'message' => 'تم حذف الحساب المخالف وإزالته من المنصة بنجاح.',
+            'removed_worker' => [
+                'id' => $worker->id,
+                'name' => $worker->name,
+                'deletion_reason' => $worker->deletion_reason,
+                'deleted_at' => $worker->deleted_at,
+            ],
+        ]);
+    }
+
     private function formatPublicWorker(Worker $worker): array
     {
         return [
@@ -192,11 +297,35 @@ class WorkerController extends Controller
             'name' => $worker->name,
             'phone' => $worker->phone,
             'region' => $worker->region,
+            'bio' => $worker->bio,
+            'experience_years' => $worker->experience_years ?? 0,
             'profession' => $worker->profession,
             'avatar_url' => $worker->avatar_url,
             'is_verified' => $worker->is_verified,
             'availability_status' => $worker->availability_status,
             'reviewed_at' => $worker->reviewed_at,
+        ];
+    }
+
+    private function formatWorkerProfile(Worker $worker): array
+    {
+        return [
+            'id' => $worker->id,
+            'name' => $worker->name,
+            'phone' => $worker->phone,
+            'region' => $worker->region,
+            'bio' => $worker->bio,
+            'experience_years' => $worker->experience_years ?? 0,
+            'profession_id' => $worker->profession_id,
+            'profession' => $worker->profession,
+            'avatar_url' => $worker->avatar_url,
+            'is_verified' => $worker->is_verified,
+            'verification_status' => $worker->verification_status,
+            'rejection_reason' => $worker->rejection_reason,
+            'availability_status' => $worker->availability_status,
+            'reviewed_at' => $worker->reviewed_at,
+            'created_at' => $worker->created_at,
+            'updated_at' => $worker->updated_at,
         ];
     }
 
@@ -207,14 +336,18 @@ class WorkerController extends Controller
             'name' => $worker->name,
             'phone' => $worker->phone,
             'region' => $worker->region,
+            'bio' => $worker->bio,
+            'experience_years' => $worker->experience_years ?? 0,
             'profession' => $worker->profession,
             'avatar_url' => $worker->avatar_url,
             'proof_document_url' => $worker->proof_document_url,
             'is_verified' => $worker->is_verified,
             'verification_status' => $worker->verification_status,
             'rejection_reason' => $worker->rejection_reason,
+            'deletion_reason' => $worker->deletion_reason,
             'availability_status' => $worker->availability_status,
             'reviewed_at' => $worker->reviewed_at,
+            'deleted_at' => $worker->deleted_at,
             'created_at' => $worker->created_at,
         ];
     }

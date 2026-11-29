@@ -14,16 +14,20 @@ Route::get('/user', function (Request $request) {
 // نقطة البداية والصفحة الرئيسية للمنصة (US-101)
 Route::get('/home', [PlatformController::class, 'home']);
 
-// وحدة الفنيين والتوثيق (EPIC-02): /api/workers
+// وحدة الفنيين والتوثيق والملف المهني (EPIC-02): /api/workers
 Route::prefix('workers')->group(function () {
     Route::get('/', [WorkerController::class, 'index']);
     Route::post('/register', [WorkerController::class, 'register']);
+    Route::get('/{worker}', [WorkerController::class, 'show'])->whereNumber('worker');
+    Route::match(['put', 'patch'], '/{worker}/profile', [WorkerController::class, 'updateProfile'])->whereNumber('worker');
+    Route::patch('/{worker}/availability', [WorkerController::class, 'updateAvailability'])->whereNumber('worker');
 });
 
-// مراجعة وثائق وتوثيق الفنيين للإدارة (US-202)
+// مراجعة وثائق وتوثيق وحذف حسابات الفنيين للإدارة (US-202 & US-203)
 Route::prefix('admin/workers')->group(function () {
     Route::get('/', [WorkerController::class, 'adminIndex']);
-    Route::patch('/{worker}/verification', [WorkerController::class, 'reviewVerification']);
+    Route::patch('/{worker}/verification', [WorkerController::class, 'reviewVerification'])->whereNumber('worker');
+    Route::delete('/{worker}', [WorkerController::class, 'destroy'])->whereNumber('worker');
 });
 
 // نقاط التكامل المستقبلية لوحدات الفريق:
@@ -36,6 +40,7 @@ Route::get('/service-requests/{id}', [ServiceRequestController::class, 'show']);
 Route::patch('/service-requests/{id}/status', [ServiceRequestController::class, 'updateStatus']);
 Route::patch('/service-requests/{id}/cancel', [ServiceRequestController::class, 'cancel']);
 Route::post('/service-requests/{id}/review', [ServiceRequestController::class, 'submitReview']);
+
 // وحدة التخصصات والمهن (EPIC-01): /api/professions
 Route::prefix('professions')->group(function () {
     Route::get('/', [ProfessionController::class, 'index']);

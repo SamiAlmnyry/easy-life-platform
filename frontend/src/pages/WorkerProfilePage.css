@@ -1,0 +1,438 @@
+.us203-page,
+.us203-page * {
+  box-sizing: border-box;
+}
+
+.us203-page {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  width: 100%;
+  max-width: 100%;
+}
+
+/* الهيدر العلوي المتوافق مع هوية المنصة */
+.us203-hero {
+  background: radial-gradient(circle at top left, #1e40af 0%, #0f172a 75%);
+  color: #ffffff;
+  border-radius: 24px;
+  padding: 34px 32px;
+  box-shadow: var(--shadow-md);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  flex-wrap: wrap;
+}
+
+.us203-hero-content {
+  max-width: 680px;
+  min-width: 0;
+}
+
+.us203-hero h1 {
+  font-size: clamp(1.35rem, 3vw, 2.05rem);
+  font-weight: 800;
+  margin-bottom: 8px;
+  line-height: 1.35;
+}
+
+.us203-hero p {
+  color: #cbd5e1;
+  font-size: 0.95rem;
+}
+
+.us203-hero-actions {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+/* شريط اختيار الحساب */
+.us203-selector-bar {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 16px 20px;
+  box-shadow: var(--shadow-sm);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.us203-selector-info h2 {
+  font-size: 1rem;
+  font-weight: 800;
+  color: var(--navy);
+  margin-bottom: 2px;
+}
+
+.us203-selector-info p {
+  font-size: 0.85rem;
+  color: var(--text-muted);
+}
+
+.us203-selector-control {
+  min-width: 260px;
+  flex: 0 1 340px;
+}
+
+/* الشبكة الرئيسية: نموذج التعديل + البطاقات الجانبية */
+.us203-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr);
+  gap: 22px;
+  align-items: start;
+}
+
+.us203-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 24px;
+  box-shadow: var(--shadow-sm);
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.us203-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--border);
+}
+
+.us203-card-head h3 {
+  font-size: 1.08rem;
+  font-weight: 800;
+  color: var(--navy);
+}
+
+.us203-card-sub {
+  font-size: 0.85rem;
+  color: var(--text-muted);
+  margin-top: 2px;
+}
+
+.us203-sidebar {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+/* الصورة الشخصية */
+.us203-avatar-box {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+  padding: 14px;
+  border-radius: 14px;
+  background: #f8fafc;
+  border: 1px solid var(--border);
+}
+
+.us203-avatar-img {
+  width: 72px;
+  height: 72px;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 2.5px solid #bfdbfe;
+  flex-shrink: 0;
+}
+
+.us203-avatar-fallback {
+  width: 72px;
+  height: 72px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #2563eb, #0284c7);
+  color: #ffffff;
+  display: grid;
+  place-items: center;
+  font-size: 1.55rem;
+  font-weight: 800;
+  flex-shrink: 0;
+}
+
+.us203-avatar-meta {
+  flex: 1;
+  min-width: 180px;
+}
+
+.us203-avatar-meta strong {
+  display: block;
+  color: var(--navy);
+  font-size: 0.95rem;
+  margin-bottom: 4px;
+}
+
+.us203-avatar-meta span {
+  display: block;
+  color: var(--text-muted);
+  font-size: 0.82rem;
+}
+
+/* حقول النموذج */
+.us203-form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.us203-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.us203-field.full {
+  grid-column: 1 / -1;
+}
+
+.us203-field label {
+  font-size: 0.86rem;
+  font-weight: 700;
+  color: var(--navy);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.us203-char-count {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.us203-input,
+.us203-textarea {
+  width: 100%;
+  min-width: 0;
+  padding: 11px 13px;
+  border: 1.5px solid var(--border);
+  border-radius: 12px;
+  font-family: inherit;
+  font-size: 0.92rem;
+  color: var(--text-main);
+  background: #f8fafc;
+  transition: border-color 0.2s ease, background 0.2s ease, box-shadow 0.2s ease;
+}
+
+.us203-textarea {
+  min-height: 110px;
+  resize: vertical;
+  line-height: 1.6;
+}
+
+.us203-input:focus,
+.us203-textarea:focus {
+  outline: none;
+  border-color: var(--primary);
+  background: #ffffff;
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
+}
+
+.us203-field-error {
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: #dc2626;
+}
+
+/* بطاقة حالة التوفر */
+.us203-availability-status {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 16px;
+  border-radius: 14px;
+  font-weight: 700;
+  font-size: 0.92rem;
+}
+
+.us203-availability-status.available {
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  color: #1d4ed8;
+}
+
+.us203-availability-status.busy {
+  background: #fffbeb;
+  border: 1px solid #fde68a;
+  color: #b45309;
+}
+
+.us203-toggle-group {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.us203-toggle-btn {
+  padding: 13px 12px;
+  border-radius: 12px;
+  border: 1.5px solid var(--border);
+  background: #f8fafc;
+  color: var(--navy);
+  font-family: inherit;
+  font-size: 0.9rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.us203-toggle-btn:hover:not(:disabled) {
+  border-color: #93c5fd;
+  background: #ffffff;
+}
+
+.us203-toggle-btn.active-available {
+  background: #2563eb;
+  border-color: #1d4ed8;
+  color: #ffffff;
+  box-shadow: 0 4px 12px rgba(37, 99, 235, 0.25);
+}
+
+.us203-toggle-btn.active-busy {
+  background: #d97706;
+  border-color: #b45309;
+  color: #ffffff;
+  box-shadow: 0 4px 12px rgba(217, 119, 6, 0.25);
+}
+
+/* بطاقة حالة التوثيق (للقراءة فقط) */
+.us203-readonly-box {
+  background: #f8fafc;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.us203-readonly-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 0.88rem;
+  color: var(--text-muted);
+}
+
+.us203-readonly-row strong {
+  color: var(--navy);
+}
+
+.us203-lock-note {
+  background: #f1f5f9;
+  border: 1px dashed #94a3b8;
+  color: #334155;
+  border-radius: 12px;
+  padding: 12px 14px;
+  font-size: 0.84rem;
+  line-height: 1.55;
+}
+
+/* الأزرار والتنبيهات */
+.us203-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding-top: 6px;
+}
+
+.us203-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 11px 18px;
+  border-radius: 11px;
+  font-family: inherit;
+  font-weight: 700;
+  font-size: 0.9rem;
+  cursor: pointer;
+  border: 1.5px solid transparent;
+  transition: all 0.2s ease;
+}
+
+.us203-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.us203-btn-primary {
+  background: linear-gradient(135deg, #2563eb, #1d4ed8);
+  color: #ffffff;
+}
+
+.us203-btn-primary:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow: 0 4px 12px rgba(37, 99, 235, 0.3);
+}
+
+.us203-btn-secondary {
+  background: #f1f5f9;
+  color: var(--navy);
+  border-color: var(--border);
+}
+
+.us203-btn-secondary:hover:not(:disabled) {
+  background: #e2e8f0;
+}
+
+.us203-alert {
+  padding: 14px 16px;
+  border-radius: 14px;
+  font-size: 0.92rem;
+  font-weight: 700;
+}
+
+.us203-alert.success {
+  background: #ecfdf5;
+  border: 1px solid #6ee7b7;
+  color: #065f46;
+}
+
+.us203-alert.error {
+  background: #fef2f2;
+  border: 1px solid #fca5a5;
+  color: #991b1b;
+}
+
+/* الاستجابة للأجهزة اللوحية والهواتف */
+@media (max-width: 960px) {
+  .us203-layout {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 640px) {
+  .us203-hero {
+    padding: 24px 18px;
+    border-radius: 18px;
+  }
+
+  .us203-hero-actions,
+  .us203-hero-actions .btn,
+  .us203-selector-control,
+  .us203-actions,
+  .us203-btn {
+    width: 100%;
+  }
+
+  .us203-form-grid,
+  .us203-toggle-group {
+    grid-template-columns: 1fr;
+  }
+}
