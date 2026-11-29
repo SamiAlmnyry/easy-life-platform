@@ -1,6 +1,8 @@
 <?php
-use App\Http\Controllers\Api\ProfessionController;
+
 use App\Http\Controllers\Api\PlatformController;
+use App\Http\Controllers\Api\ProfessionController;
+use App\Http\Controllers\Api\ServiceRequestController;
 use App\Http\Controllers\Api\WorkerController;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
@@ -9,15 +11,19 @@ Route::get('/user', function (Request $request) {
     return $request->user();
 })->middleware('auth:sanctum');
 
-
-use App\Http\Controllers\Api\ServiceRequestController;
-
 // نقطة البداية والصفحة الرئيسية للمنصة (US-101)
 Route::get('/home', [PlatformController::class, 'home']);
 
 // وحدة الفنيين والتوثيق (EPIC-02): /api/workers
 Route::prefix('workers')->group(function () {
+    Route::get('/', [WorkerController::class, 'index']);
     Route::post('/register', [WorkerController::class, 'register']);
+});
+
+// مراجعة وثائق وتوثيق الفنيين للإدارة (US-202)
+Route::prefix('admin/workers')->group(function () {
+    Route::get('/', [WorkerController::class, 'adminIndex']);
+    Route::patch('/{worker}/verification', [WorkerController::class, 'reviewVerification']);
 });
 
 // نقاط التكامل المستقبلية لوحدات الفريق:
@@ -38,4 +44,3 @@ Route::prefix('professions')->group(function () {
     Route::patch('/{profession}/toggle', [ProfessionController::class, 'toggleStatus']);
     Route::delete('/{profession}', [ProfessionController::class, 'destroy']);
 });
-
