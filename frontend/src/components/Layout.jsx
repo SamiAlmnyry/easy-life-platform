@@ -26,9 +26,7 @@ export default function Layout() {
             <NavLink to="/requests" className="nav-link">
               طلبات الصيانة
             </NavLink>
-            <NavLink to="/admin" className="nav-link">
-              لوحة الإدارة
-            </NavLink>
+           
           </nav>
 
           <Link to="/requests" className="nav-cta">
