@@ -30,16 +30,18 @@ Route::prefix('admin/workers')->group(function () {
     Route::delete('/{worker}', [WorkerController::class, 'destroy'])->whereNumber('worker');
 });
 
-// نقاط التكامل المستقبلية لوحدات الفريق:
-// - وحدة التخصصات (EPIC-01): /api/professions
-// - وحدة الفنيين والتوثيق (EPIC-02): /api/workers
-// - وحدة طلبات الصيانة والتقييم (EPIC-03): /api/service-requests
+// وحدة طلبات الصيانة والتقييم (EPIC-03 & US-403)
 Route::post('/service-requests', [ServiceRequestController::class, 'store']);
 Route::get('/service-requests', [ServiceRequestController::class, 'index']);
-Route::get('/service-requests/{id}', [ServiceRequestController::class, 'show']);
-Route::patch('/service-requests/{id}/status', [ServiceRequestController::class, 'updateStatus']);
-Route::patch('/service-requests/{id}/cancel', [ServiceRequestController::class, 'cancel']);
-Route::post('/service-requests/{id}/review', [ServiceRequestController::class, 'submitReview']);
+Route::get('/service-requests/{id}', [ServiceRequestController::class, 'show'])->whereNumber('id');
+Route::patch('/service-requests/{id}/cancel', [ServiceRequestController::class, 'cancel'])->whereNumber('id');
+Route::post('/service-requests/{id}/review', [ServiceRequestController::class, 'submitReview'])->whereNumber('id');
+
+// مسارات الطلبات المحمية للفني المسجّل دخوله فقط (US-403)
+Route::middleware('auth:sanctum')->group(function () {
+    Route::get('/worker/requests', [ServiceRequestController::class, 'workerRequests']);
+    Route::patch('/service-requests/{id}/status', [ServiceRequestController::class, 'updateStatus'])->whereNumber('id');
+});
 
 // وحدة التخصصات والمهن (EPIC-01): /api/professions
 Route::prefix('professions')->group(function () {

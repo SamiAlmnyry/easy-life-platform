@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\ServiceRequest;
+use App\Models\Worker;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -12,14 +13,28 @@ use Illuminate\Support\Facades\Validator;
 class ServiceRequestController extends Controller
 {
     /**
-     * استعراض قائمة الطلبات مع التصفية (US-302 / SCRUM-31)
+     * التحقق من أن المستخدم الحالي هو فني مصادق عليه بصلاحية worker.
+     */
+    private function resolveAuthenticatedWorker(Request $request): ?Worker
+    {
+        $user = $request->user();
+
+        if (!$user instanceof Worker || !$user->tokenCan('worker')) {
+            return null;
+        }
+
+        return $user;
+    }
+
+    /**
+     * استعراض قائمة الطلبات مع التصفية للعميل (عام برقم الهاتف).
      */
     public function index(Request $request)
     {
         $validator = Validator::make($request->all(), [
             'worker_id'    => ['nullable', 'integer', 'min:1'],
             'client_phone' => ['nullable', 'string', 'max:20'],
-            'status'       => ['nullable', 'in:pending,accepted,rejected,completed,cancelled'],
+            'status'       => ['nullable', 'in:pending,accepted,in_progress,rejected,completed,cancelled'],
         ], [
             'worker_id.integer' => 'رقم الفني يجب أن يكون رقماً صحيحاً.',
             'status.in'         => 'حالة الطلب غير صالحة.',
@@ -33,7 +48,8 @@ class ServiceRequestController extends Controller
             ], 422);
         }
 
-        $query = ServiceRequest::query()->orderByDesc('created_at');
+        $query = ServiceRequest::with(['worker.profession:id,name'])
+            ->orderByDesc('created_at');
 
         if ($request->filled('worker_id')) {
             $query->where('worker_id', $request->worker_id);
@@ -57,11 +73,56 @@ class ServiceRequestController extends Controller
     }
 
     /**
-     * استعراض تفاصيل طلب واحد وحالته (US-302 / SCRUM-31)
+     * استعراض الطلبات الواردة للفني المسجّل دخوله فقط (US-403).
+     */
+    public function workerRequests(Request $request)
+    {
+        $worker = $this->resolveAuthenticatedWorker($request);
+
+        if (!$worker) {
+            return response()->json([
+                'status'  => false,
+                'message' => 'غير مصرح لك بالوصول. هذه الصفحة مخصصة للفنيين المسجلين فقط.',
+            ], 403);
+        }
+
+        $validator = Validator::make($request->all(), [
+            'status' => ['nullable', 'in:pending,accepted,in_progress,rejected,completed,cancelled'],
+        ], [
+            'status.in' => 'حالة الطلب غير صالحة.',
+        ]);
+
+        if ($validator->fails()) {
+            return response()->json([
+                'status'  => false,
+                'message' => 'معايير البحث غير صحيحة.',
+                'errors'  => $validator->errors(),
+            ], 422);
+        }
+
+        $query = ServiceRequest::with(['worker.profession:id,name'])
+            ->where('worker_id', $worker->id)
+            ->orderByDesc('created_at');
+
+        if ($request->filled('status')) {
+            $query->where('status', $request->status);
+        }
+
+        $requests = $query->get();
+
+        return response()->json([
+            'status' => true,
+            'count'  => $requests->count(),
+            'data'   => $requests,
+        ], 200);
+    }
+
+    /**
+     * استعراض تفاصيل طلب واحد وحالته.
      */
     public function show($id)
     {
-        $serviceRequest = ServiceRequest::find($id);
+        $serviceRequest = ServiceRequest::with(['worker.profession:id,name'])->find($id);
 
         if (!$serviceRequest) {
             return response()->json([
@@ -77,7 +138,7 @@ class ServiceRequestController extends Controller
     }
 
     /**
-     * إنشاء طلب عمل أو صيانة جديد (US-301 / SCRUM-30)
+     * إنشاء طلب عمل أو صيانة جديد من طرف العميل (عام بدون تسجيل دخول).
      */
     public function store(Request $request)
     {
@@ -106,7 +167,10 @@ class ServiceRequestController extends Controller
         }
 
         if (Schema::hasTable('workers')) {
-            $worker = DB::table('workers')->where('id', $request->worker_id)->first();
+            $worker = DB::table('workers')
+                ->where('id', $request->worker_id)
+                ->whereNull('deleted_at')
+                ->first();
 
             if (!$worker) {
                 return response()->json([
@@ -132,6 +196,8 @@ class ServiceRequestController extends Controller
             'status'              => 'pending',
         ]);
 
+        $serviceRequest->load(['worker.profession:id,name']);
+
         return response()->json([
             'status'  => true,
             'message' => 'تم إرسال طلب الصيانة بنجاح وهو الآن قيد الانتظار.',
@@ -140,10 +206,19 @@ class ServiceRequestController extends Controller
     }
 
     /**
-     * تحديث حالة الطلب من طرف الفني (US-303 / SCRUM-32)
+     * تحديث حالة الطلب من طرف الفني المعني فقط (محمي بـ Sanctum وصلاحية worker).
      */
     public function updateStatus(Request $request, $id)
     {
+        $worker = $this->resolveAuthenticatedWorker($request);
+
+        if (!$worker) {
+            return response()->json([
+                'status'  => false,
+                'message' => 'غير مصرح لك بتنفيذ هذا الإجراء. يتطلب حساب فني موثق.',
+            ], 403);
+        }
+
         $serviceRequest = ServiceRequest::find($id);
 
         if (!$serviceRequest) {
@@ -153,11 +228,18 @@ class ServiceRequestController extends Controller
             ], 404);
         }
 
+        if ((int) $serviceRequest->worker_id !== (int) $worker->id) {
+            return response()->json([
+                'status'  => false,
+                'message' => 'غير مصرح لك بتحديث حالة طلب يخص فنياً آخر.',
+            ], 403);
+        }
+
         $validator = Validator::make($request->all(), [
-            'status' => ['required', 'in:accepted,rejected,completed'],
+            'status' => ['required', 'in:accepted,in_progress,rejected,completed'],
         ], [
             'status.required' => 'يرجى تحديد الحالة الجديدة للطلب.',
-            'status.in'       => 'الحالة يجب أن تكون: accepted أو rejected أو completed.',
+            'status.in'       => 'الحالة يجب أن تكون: accepted أو in_progress أو rejected أو completed.',
         ]);
 
         if ($validator->fails()) {
@@ -172,8 +254,9 @@ class ServiceRequestController extends Controller
         $newStatus     = $request->status;
 
         $allowedTransitions = [
-            'pending'  => ['accepted', 'rejected'],
-            'accepted' => ['completed'],
+            'pending'     => ['accepted', 'rejected'],
+            'accepted'    => ['in_progress', 'completed'],
+            'in_progress' => ['completed'],
         ];
 
         if (!isset($allowedTransitions[$currentStatus]) || !in_array($newStatus, $allowedTransitions[$currentStatus], true)) {
@@ -185,6 +268,7 @@ class ServiceRequestController extends Controller
 
         $serviceRequest->status = $newStatus;
         $serviceRequest->save();
+        $serviceRequest->load(['worker.profession:id,name']);
 
         return response()->json([
             'status'  => true,
@@ -194,7 +278,7 @@ class ServiceRequestController extends Controller
     }
 
     /**
-     * إلغاء الطلب من طرف العميل وفق السياسة المعتمدة (US-303 / SCRUM-32)
+     * إلغاء الطلب من طرف العميل برقم هاتفه (عام بدون تسجيل دخول).
      */
     public function cancel(Request $request, $id)
     {
@@ -237,6 +321,7 @@ class ServiceRequestController extends Controller
 
         $serviceRequest->status = 'cancelled';
         $serviceRequest->save();
+        $serviceRequest->load(['worker.profession:id,name']);
 
         return response()->json([
             'status'  => true,
@@ -246,7 +331,7 @@ class ServiceRequestController extends Controller
     }
 
     /**
-     * إضافة تقييم وتعليق بعد اكتمال الخدمة (US-303 / SCRUM-32)
+     * إضافة تقييم وتعليق بعد اكتمال الخدمة مع التحقق من رقم هاتف العميل (عام بدون تسجيل دخول).
      */
     public function submitReview(Request $request, $id)
     {
@@ -262,7 +347,7 @@ class ServiceRequestController extends Controller
         if ($serviceRequest->status !== 'completed') {
             return response()->json([
                 'status'  => false,
-                'message' => 'لا يمكن تقييم الطلب إلا بعد اكتمال الخدمة (completed).',
+                'message' => 'لا يمكن تقييم الطلب إلا بعد اكتمال الخدمة.',
             ], 422);
         }
 
@@ -274,13 +359,15 @@ class ServiceRequestController extends Controller
         }
 
         $validator = Validator::make($request->all(), [
+            'client_phone'   => ['required', 'string'],
             'rating'         => ['required', 'integer', 'min:1', 'max:5'],
             'review_comment' => ['nullable', 'string', 'max:1000'],
         ], [
-            'rating.required' => 'يرجى اختيار التقييم من 1 إلى 5 نجوم.',
-            'rating.integer'  => 'التقييم يجب أن يكون رقماً صحيحاً.',
-            'rating.min'      => 'أقل تقييم مسموح به هو 1.',
-            'rating.max'      => 'أعلى تقييم مسموح به هو 5.',
+            'client_phone.required' => 'يرجى إدخال رقم هاتف العميل لتأكيد التقييم.',
+            'rating.required'       => 'يرجى اختيار التقييم من 1 إلى 5 نجوم.',
+            'rating.integer'        => 'التقييم يجب أن يكون رقماً صحيحاً.',
+            'rating.min'            => 'أقل تقييم مسموح به هو 1.',
+            'rating.max'            => 'أعلى تقييم مسموح به هو 5.',
         ]);
 
         if ($validator->fails()) {
@@ -291,9 +378,17 @@ class ServiceRequestController extends Controller
             ], 422);
         }
 
+        if (trim($request->client_phone) !== $serviceRequest->client_phone) {
+            return response()->json([
+                'status'  => false,
+                'message' => 'رقم الهاتف غير مطابق لصاحب الطلب.',
+            ], 403);
+        }
+
         $serviceRequest->rating         = (int) $request->rating;
         $serviceRequest->review_comment = $request->filled('review_comment') ? trim($request->review_comment) : null;
         $serviceRequest->save();
+        $serviceRequest->load(['worker.profession:id,name']);
 
         return response()->json([
             'status'  => true,

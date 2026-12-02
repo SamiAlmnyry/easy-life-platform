@@ -20,6 +20,7 @@ export default function App() {
           <Route path="workers/profile" element={<WorkerProfilePage />} />
           <Route path="workers/:workerId/profile" element={<WorkerProfilePage />} />
           <Route path="requests" element={<ServiceRequestsPage />} />
+          <Route path="worker/requests" element={<ServiceRequestsPage />} />
           <Route path="admin" element={<AdminVerificationPage />} />
         </Route>
       </Routes>
