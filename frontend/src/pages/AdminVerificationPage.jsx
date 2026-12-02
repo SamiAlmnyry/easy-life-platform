@@ -21,6 +21,7 @@ export default function AdminVerificationPage() {
     pending: 0,
     rejected: 0,
     approved: 0,
+    removed: 0,
   });
 
   const [statusTab, setStatusTab] = useState('unverified');
@@ -30,6 +31,10 @@ export default function AdminVerificationPage() {
 
   const [rejectingId, setRejectingId] = useState(null);
   const [rejectionReason, setRejectionReason] = useState('');
+
+  const [deletingId, setDeletingId] = useState(null);
+  const [deletionReason, setDeletionReason] = useState('');
+
   const [feedback, setFeedback] = useState({ type: '', text: '' });
 
   const fetchAdminWorkers = useCallback(async () => {
@@ -41,7 +46,13 @@ export default function AdminVerificationPage() {
       const res = await axiosClient.get('/admin/workers', { params });
       setWorkers(res.data?.data || []);
       if (res.data?.counts) {
-        setCounts(res.data.counts);
+        setCounts({
+          unverified: res.data.counts.unverified ?? 0,
+          pending: res.data.counts.pending ?? 0,
+          rejected: res.data.counts.rejected ?? 0,
+          approved: res.data.counts.approved ?? 0,
+          removed: res.data.counts.removed ?? 0,
+        });
       }
     } catch (err) {
       const msg =
@@ -71,6 +82,7 @@ export default function AdminVerificationPage() {
         decision: 'approve',
       });
       setRejectingId(null);
+      setDeletingId(null);
       setRejectionReason('');
       setFeedback({
         type: 'success',
@@ -122,7 +134,45 @@ export default function AdminVerificationPage() {
     }
   };
 
+  const handleRemoveAccount = async (workerId) => {
+    if (deletionReason.trim().length < 5) {
+      setFeedback({
+        type: 'error',
+        text: 'يجب كتابة سبب واضح لحذف الحساب المخالف (5 أحرف على الأقل).',
+      });
+      return;
+    }
+
+    setProcessingId(workerId);
+    setFeedback({ type: '', text: '' });
+
+    try {
+      const res = await axiosClient.delete(`/admin/workers/${workerId}`, {
+        data: { deletion_reason: deletionReason.trim() },
+      });
+      setDeletingId(null);
+      setDeletionReason('');
+      setFeedback({
+        type: 'success',
+        text: res.data?.message || 'تم حذف الحساب المخالف وإزالته من المنصة بنجاح.',
+      });
+      await fetchAdminWorkers();
+    } catch (err) {
+      const validationMsg = err.response?.data?.errors?.deletion_reason?.[0];
+      const msg =
+        validationMsg ||
+        err.response?.data?.message ||
+        'حدث خطأ أثناء حذف الحساب المخالف.';
+      setFeedback({ type: 'error', text: msg });
+    } finally {
+      setProcessingId(null);
+    }
+  };
+
   const getStatusBadge = (worker) => {
+    if (worker.deleted_at) {
+      return <span className="us202-badge badge-removed">🗑️ حساب محذوف</span>;
+    }
     if (worker.is_verified && worker.verification_status === 'approved') {
       return <span className="us202-badge badge-verified">✓ موثق ومعتمد</span>;
     }
@@ -137,14 +187,17 @@ export default function AdminVerificationPage() {
       <section className="us202-hero">
         <div className="us202-hero-content">
           <span className="hero-badge">🛡️ لوحة إدارة المنصة</span>
-          <h1>مراجعة وثائق وتوثيق حسابات الفنيين</h1>
+          <h1>مراجعة الوثائق وإدارة حسابات الفنيين</h1>
           <p>
-            افحص وثائق الهوية والخبرة المرفقة من قِبل الفنيين الجدد، واعتمد الحسابات
-            المستوفية للشروط أو ارفض الطلبات غير المكتملة مع توضيح السبب.
+            افحص وثائق الهوية والخبرة المرفقة، واعتمد الحسابات المستوفية للشروط أو
+            ارفض الطلبات غير المكتملة، كما يمكنك حذف الحسابات المخالفة مع توثيق السبب.
           </p>
         </div>
 
         <div className="us202-hero-actions">
+          <Link to="/workers/profile" className="btn btn-white">
+            👤 إدارة الملف المهني
+          </Link>
           <Link to="/workers" className="btn btn-outline-white">
             معاينة دليل الفنيين
           </Link>
@@ -199,6 +252,18 @@ export default function AdminVerificationPage() {
           </div>
           <span className="us202-stat-dot" style={{ background: '#10b981' }} />
         </button>
+
+        <button
+          type="button"
+          className={`us202-stat-tab ${statusTab === 'removed' ? 'active' : ''}`}
+          onClick={() => setStatusTab('removed')}
+        >
+          <div>
+            <div className="us202-stat-count">{counts.removed}</div>
+            <div className="us202-stat-title">حسابات محذوفة</div>
+          </div>
+          <span className="us202-stat-dot" style={{ background: '#64748b' }} />
+        </button>
       </section>
 
       <section className="us202-filter-card">
@@ -221,18 +286,20 @@ export default function AdminVerificationPage() {
 
       {loading ? (
         <div className="us202-empty">
-          <h3>جارٍ تحميل طلبات التوثيق...</h3>
+          <h3>جارٍ تحميل قائمة الحسابات...</h3>
           <p>يرجى الانتظار لحظات.</p>
         </div>
       ) : workers.length === 0 ? (
         <div className="us202-empty">
-          <h3>لا توجد طلبات ضمن هذه الفئة</h3>
-          <p>جميع الطلبات في هذا القسم تمت معالجتها أو لا توجد نتائج مطابقة للبحث.</p>
+          <h3>لا توجد حسابات ضمن هذه الفئة</h3>
+          <p>جميع السجلات في هذا القسم تمت معالجتها أو لا توجد نتائج مطابقة للبحث.</p>
         </div>
       ) : (
         <section className="us202-review-list">
           {workers.map((worker) => {
             const isBusy = processingId === worker.id;
+            const isRemoved = Boolean(worker.deleted_at);
+
             return (
               <article className="us202-review-card" key={worker.id}>
                 <div className="us202-review-top">
@@ -250,24 +317,50 @@ export default function AdminVerificationPage() {
                     )}
                     <div>
                       <h3 className="us202-worker-name">{worker.name}</h3>
-                      <div className="us202-badges">{getStatusBadge(worker)}</div>
+                      <div className="us202-badges">
+                        {getStatusBadge(worker)}
+                        {!isRemoved && (
+                          <span
+                            className={`us202-badge ${
+                              worker.availability_status === 'available'
+                                ? 'badge-available'
+                                : 'badge-busy'
+                            }`}
+                          >
+                            {worker.availability_status === 'available'
+                              ? 'متاح الآن'
+                              : 'مشغول حالياً'}
+                          </span>
+                        )}
+                      </div>
                     </div>
                   </div>
 
-                  {worker.proof_document_url ? (
-                    <a
-                      href={worker.proof_document_url}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="us202-btn us202-btn-secondary"
-                    >
-                      📄 عرض وثيقة الإثبات
-                    </a>
-                  ) : (
-                    <span className="us202-badge badge-rejected">
-                      لا توجد وثيقة مرفقة
-                    </span>
-                  )}
+                  <div className="us202-btn-group">
+                    {!isRemoved && (
+                      <Link
+                        to={`/workers/${worker.id}/profile`}
+                        className="us202-btn us202-btn-secondary"
+                      >
+                        👤 الملف المهني
+                      </Link>
+                    )}
+
+                    {worker.proof_document_url ? (
+                      <a
+                        href={worker.proof_document_url}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="us202-btn us202-btn-secondary"
+                      >
+                        📄 عرض وثيقة الإثبات
+                      </a>
+                    ) : (
+                      <span className="us202-badge badge-rejected">
+                        لا توجد وثيقة مرفقة
+                      </span>
+                    )}
+                  </div>
                 </div>
 
                 <div className="us202-review-details">
@@ -284,45 +377,69 @@ export default function AdminVerificationPage() {
                     <strong dir="ltr">{worker.phone}</strong>
                   </div>
                   <div className="us202-detail-item">
-                    <span>تاريخ التسجيل</span>
-                    <strong>{formatDate(worker.created_at)}</strong>
+                    <span>{isRemoved ? 'تاريخ الحذف' : 'تاريخ التسجيل'}</span>
+                    <strong>
+                      {formatDate(isRemoved ? worker.deleted_at : worker.created_at)}
+                    </strong>
                   </div>
                 </div>
 
-                {worker.rejection_reason && (
+                {worker.rejection_reason && !isRemoved && (
                   <div className="us202-rejection-box">
                     <strong>سبب الرفض المسجّل:</strong> {worker.rejection_reason}
                   </div>
                 )}
 
-                <div className="us202-actions-row">
-                  <div className="us202-btn-group">
-                    {!worker.is_verified && (
+                {isRemoved && worker.deletion_reason && (
+                  <div className="us202-deletion-box">
+                    <strong>سبب حذف الحساب المخالف:</strong> {worker.deletion_reason}
+                  </div>
+                )}
+
+                {!isRemoved && (
+                  <div className="us202-actions-row">
+                    <div className="us202-btn-group">
+                      {!worker.is_verified && (
+                        <button
+                          type="button"
+                          className="us202-btn us202-btn-approve"
+                          disabled={isBusy}
+                          onClick={() => handleApprove(worker.id)}
+                        >
+                          {isBusy ? 'جارٍ التنفيذ...' : '✓ اعتماد وتوثيق الحساب'}
+                        </button>
+                      )}
+
                       <button
                         type="button"
-                        className="us202-btn us202-btn-approve"
+                        className="us202-btn us202-btn-reject"
                         disabled={isBusy}
-                        onClick={() => handleApprove(worker.id)}
+                        onClick={() => {
+                          setDeletingId(null);
+                          setRejectingId(rejectingId === worker.id ? null : worker.id);
+                          setRejectionReason(worker.rejection_reason || '');
+                        }}
                       >
-                        {isBusy ? 'جارٍ التنفيذ...' : '✓ اعتماد وتوثيق الحساب'}
+                        ✕ رفض التوثيق
                       </button>
-                    )}
 
-                    <button
-                      type="button"
-                      className="us202-btn us202-btn-reject"
-                      disabled={isBusy}
-                      onClick={() => {
-                        setRejectingId(rejectingId === worker.id ? null : worker.id);
-                        setRejectionReason(worker.rejection_reason || '');
-                      }}
-                    >
-                      ✕ رفض التوثيق
-                    </button>
+                      <button
+                        type="button"
+                        className="us202-btn us202-btn-danger-outline"
+                        disabled={isBusy}
+                        onClick={() => {
+                          setRejectingId(null);
+                          setDeletingId(deletingId === worker.id ? null : worker.id);
+                          setDeletionReason('');
+                        }}
+                      >
+                        🗑️ حذف الحساب المخالف
+                      </button>
+                    </div>
                   </div>
-                </div>
+                )}
 
-                {rejectingId === worker.id && (
+                {!isRemoved && rejectingId === worker.id && (
                   <div className="us202-reject-form">
                     <label
                       htmlFor={`reason-${worker.id}`}
@@ -352,6 +469,47 @@ export default function AdminVerificationPage() {
                         onClick={() => {
                           setRejectingId(null);
                           setRejectionReason('');
+                        }}
+                      >
+                        إلغاء
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {!isRemoved && deletingId === worker.id && (
+                  <div className="us202-delete-form">
+                    <span className="us202-delete-warning">
+                      ⚠️ تنبيه: سيؤدي حذف الحساب إلى إزالته من دليل الفنيين ومنع ظهوره للعملاء.
+                    </span>
+                    <label
+                      htmlFor={`delete-reason-${worker.id}`}
+                      style={{ fontWeight: 700, fontSize: '0.88rem' }}
+                    >
+                      سبب حذف الحساب المخالف (إلزامي):
+                    </label>
+                    <textarea
+                      id={`delete-reason-${worker.id}`}
+                      placeholder="اكتب سبب المخالفة بوضوح، مثال: تكرار الشكاوى أو تقديم بيانات غير صحيحة..."
+                      value={deletionReason}
+                      onChange={(e) => setDeletionReason(e.target.value)}
+                    />
+                    <div className="us202-btn-group">
+                      <button
+                        type="button"
+                        className="us202-btn us202-btn-danger"
+                        disabled={isBusy}
+                        onClick={() => handleRemoveAccount(worker.id)}
+                      >
+                        {isBusy ? 'جارٍ الحذف...' : 'تأكيد حذف الحساب'}
+                      </button>
+                      <button
+                        type="button"
+                        className="us202-btn us202-btn-secondary"
+                        disabled={isBusy}
+                        onClick={() => {
+                          setDeletingId(null);
+                          setDeletionReason('');
                         }}
                       >
                         إلغاء

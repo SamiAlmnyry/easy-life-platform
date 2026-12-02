@@ -51,22 +51,22 @@
 /* بطاقات الإحصائيات والتبويبات في لوحة المدير */
 .us202-stats-tabs {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 14px;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 12px;
 }
 
 .us202-stat-tab {
   background: var(--surface);
   border: 1.5px solid var(--border);
   border-radius: 16px;
-  padding: 16px 18px;
+  padding: 15px 16px;
   text-align: right;
   cursor: pointer;
   font-family: inherit;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 10px;
   box-shadow: var(--shadow-sm);
   transition: all 0.2s ease;
 }
@@ -83,22 +83,22 @@
 }
 
 .us202-stat-count {
-  font-size: 1.7rem;
+  font-size: 1.65rem;
   font-weight: 800;
   color: var(--navy);
   line-height: 1.1;
 }
 
 .us202-stat-title {
-  font-size: 0.88rem;
+  font-size: 0.85rem;
   font-weight: 700;
   color: var(--text-muted);
   margin-top: 4px;
 }
 
 .us202-stat-dot {
-  width: 12px;
-  height: 12px;
+  width: 11px;
+  height: 11px;
   border-radius: 50%;
   flex-shrink: 0;
 }
@@ -241,6 +241,17 @@
   margin-bottom: 4px;
 }
 
+.us202-worker-bio {
+  font-size: 0.86rem;
+  color: var(--text-muted);
+  line-height: 1.55;
+  margin: 0;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
 .us202-badges {
   display: flex;
   align-items: center;
@@ -284,6 +295,12 @@
   background: #fef2f2;
   color: #b91c1c;
   border: 1px solid #fecaca;
+}
+
+.badge-removed {
+  background: #f1f5f9;
+  color: #475569;
+  border: 1px solid #cbd5e1;
 }
 
 .us202-meta-list {
@@ -369,6 +386,17 @@
   font-size: 0.88rem;
 }
 
+.us202-deletion-box {
+  background: #f8fafc;
+  border: 1px solid #cbd5e1;
+  border-right: 4px solid #dc2626;
+  color: #334155;
+  border-radius: 12px;
+  padding: 12px 14px;
+  font-size: 0.88rem;
+  line-height: 1.55;
+}
+
 .us202-actions-row {
   display: flex;
   align-items: center;
@@ -435,6 +463,26 @@
   border-color: #dc2626;
 }
 
+.us202-btn-danger {
+  background: #dc2626;
+  color: #ffffff;
+}
+
+.us202-btn-danger:hover:not(:disabled) {
+  background: #b91c1c;
+}
+
+.us202-btn-danger-outline {
+  background: #fff5f5;
+  color: #991b1b;
+  border-color: #f87171;
+}
+
+.us202-btn-danger-outline:hover:not(:disabled) {
+  background: #fee2e2;
+  border-color: #dc2626;
+}
+
 .us202-btn-secondary {
   background: #f1f5f9;
   color: var(--navy);
@@ -471,6 +519,40 @@
 .us202-reject-form textarea:focus {
   outline: none;
   border-color: #ea580c;
+}
+
+/* نموذج حذف الحساب المخالف (US-203) */
+.us202-delete-form {
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  border-radius: 12px;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.us202-delete-warning {
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: #991b1b;
+}
+
+.us202-delete-form textarea {
+  width: 100%;
+  min-height: 82px;
+  padding: 10px 12px;
+  border: 1.5px solid #fca5a5;
+  border-radius: 10px;
+  font-family: inherit;
+  font-size: 0.9rem;
+  resize: vertical;
+  background: #ffffff;
+}
+
+.us202-delete-form textarea:focus {
+  outline: none;
+  border-color: #dc2626;
 }
 
 /* التنبيهات والحالة الفارغة */
@@ -512,11 +594,13 @@
 }
 
 /* الاستجابة للأجهزة اللوحية */
-@media (max-width: 960px) {
+@media (max-width: 1080px) {
   .us202-stats-tabs {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
+}
 
+@media (max-width: 960px) {
   .us202-filter-grid,
   .us202-filter-grid.admin-filters {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -546,6 +630,10 @@
 
   .us202-stat-tab {
     padding: 13px 14px;
+  }
+
+  .us202-stat-tab:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
   }
 
   .us202-stat-count {

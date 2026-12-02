@@ -5,17 +5,21 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Support\Facades\Storage;
 use Laravel\Sanctum\HasApiTokens;
 
 class Worker extends Authenticatable
 {
-    use HasApiTokens, HasFactory;
+    use HasApiTokens, HasFactory, SoftDeletes;
 
     public const STATUS_PENDING = 'pending';
     public const STATUS_APPROVED = 'approved';
     public const STATUS_REJECTED = 'rejected';
+
+    public const AVAILABILITY_AVAILABLE = 'available';
+    public const AVAILABILITY_BUSY = 'busy';
 
     protected $fillable = [
         'profession_id',
@@ -24,11 +28,14 @@ class Worker extends Authenticatable
         'password',
         'avatar',
         'region',
+        'bio',
+        'experience_years',
         'proof_document',
         'is_verified',
         'verification_status',
         'rejection_reason',
         'reviewed_at',
+        'deletion_reason',
         'availability_status',
     ];
 
@@ -46,6 +53,7 @@ class Worker extends Authenticatable
         return [
             'password' => 'hashed',
             'is_verified' => 'boolean',
+            'experience_years' => 'integer',
             'reviewed_at' => 'datetime',
         ];
     }
@@ -81,6 +89,14 @@ class Worker extends Authenticatable
     public function scopeUnverified(Builder $query): Builder
     {
         return $query->where('is_verified', false);
+    }
+
+    /**
+     * الفنيون المتاحون حالياً للعمل.
+     */
+    public function scopeAvailable(Builder $query): Builder
+    {
+        return $query->where('availability_status', self::AVAILABILITY_AVAILABLE);
     }
 
     /**

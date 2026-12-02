@@ -16,7 +16,6 @@ export default function WorkersDirectoryPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
-  // جلب قائمة التخصصات من الخادم
   useEffect(() => {
     let active = true;
 
@@ -44,7 +43,6 @@ export default function WorkersDirectoryPage() {
     };
   }, []);
 
-  // جلب الفنيين الموثقين فقط مع تطبيق الفلاتر
   const fetchWorkers = useCallback(async () => {
     setLoading(true);
     setError('');
@@ -102,6 +100,9 @@ export default function WorkersDirectoryPage() {
         <div className="us202-hero-actions">
           <Link to="/workers/register" className="btn btn-white">
             + تسجيل كفني أو مهندس
+          </Link>
+          <Link to="/workers/profile" className="btn btn-outline-white">
+            👤 إدارة الملف المهني
           </Link>
         </div>
       </section>
@@ -187,7 +188,10 @@ export default function WorkersDirectoryPage() {
       </section>
 
       {error && (
-        <div className="us202-alert error" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+        <div
+          className="us202-alert error"
+          style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}
+        >
           <span>{error}</span>
           <button
             type="button"
@@ -245,6 +249,8 @@ export default function WorkersDirectoryPage() {
                 </div>
               </div>
 
+              {worker.bio && <p className="us202-worker-bio">{worker.bio}</p>}
+
               <div className="us202-meta-list">
                 <div className="us202-meta-row">
                   <span>التخصص</span>
@@ -253,6 +259,14 @@ export default function WorkersDirectoryPage() {
                 <div className="us202-meta-row">
                   <span>المنطقة</span>
                   <strong>{worker.region}</strong>
+                </div>
+                <div className="us202-meta-row">
+                  <span>الخبرة</span>
+                  <strong>
+                    {worker.experience_years > 0
+                      ? `${worker.experience_years} سنوات`
+                      : 'فني معتمد'}
+                  </strong>
                 </div>
                 <div className="us202-meta-row">
                   <span>رقم الهاتف</span>
