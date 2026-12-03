@@ -1,21 +1,44 @@
-import { useEffect, useState } from 'react';
-
-const API_BASE = 'http://127.0.0.1:8000/api';
+import { useEffect, useMemo, useState } from 'react';
+import { useLocation, useSearchParams } from 'react-router-dom';
+import axiosClient from '../api/axiosClient';
 
 const STATUS_META = {
   pending: { label: 'قيد الانتظار', bg: '#fef3c7', color: '#92400e', border: '#fcd34d' },
-  accepted: { label: 'مقبول وجاري التنفيذ', bg: '#dbeafe', color: '#1e40af', border: '#93c5fd' },
+  accepted: { label: 'مقبول', bg: '#dbeafe', color: '#1e40af', border: '#93c5fd' },
+  in_progress: { label: 'قيد التنفيذ', bg: '#e0e7ff', color: '#3730a3', border: '#a5b4fc' },
   rejected: { label: 'مرفوض', bg: '#fee2e2', color: '#991b1b', border: '#fca5a5' },
   completed: { label: 'مكتمل', bg: '#dcfce7', color: '#166534', border: '#86efac' },
   cancelled: { label: 'ملغي', bg: '#f1f5f9', color: '#475569', border: '#cbd5e1' },
 };
 
 export default function ServiceRequestsPage() {
-  const [activeTab, setActiveTab] = useState('list'); // 'list' | 'create'
+  const location = useLocation();
+  const [searchParams, setSearchParams] = useSearchParams();
 
-  // حالات إنشاء طلب جديد (US-301)
+  // قراءة حالة المصادقة الموحدة من localStorage وفق عقد التكامل التقني
+  const authToken = localStorage.getItem('auth_token') || '';
+  const authRole = localStorage.getItem('auth_role') || '';
+  const isAuthenticatedWorker = Boolean(authToken && authRole === 'worker');
+  const isWorkerPortalRoute = location.pathname.startsWith('/worker/requests');
+
+  const preselectedWorkerId = useMemo(() => {
+    const fromQuery = searchParams.get('worker_id');
+    const fromState = location.state?.selectedWorkerId;
+    const raw = fromQuery || fromState;
+    return raw ? String(raw) : '';
+  }, [searchParams, location.state]);
+
+  const [activeTab, setActiveTab] = useState(() =>
+    preselectedWorkerId && !isWorkerPortalRoute ? 'create' : 'list'
+  );
+
+  // قائمة الفنيين الموثقين للقائمة المنسدلة
+  const [verifiedWorkers, setVerifiedWorkers] = useState([]);
+  const [loadingWorkers, setLoadingWorkers] = useState(false);
+
+  // حالات إنشاء طلب جديد للعميل
   const [form, setForm] = useState({
-    worker_id: '1',
+    worker_id: preselectedWorkerId || '',
     client_name: '',
     client_phone: '',
     problem_description: '',
@@ -25,7 +48,7 @@ export default function ServiceRequestsPage() {
   const [submitMessage, setSubmitMessage] = useState(null);
   const [fieldErrors, setFieldErrors] = useState({});
 
-  // حالات استعراض الطلبات وتفاصيلها (US-302)
+  // حالات استعراض الطلبات وتفاصيلها
   const [requests, setRequests] = useState([]);
   const [loadingList, setLoadingList] = useState(false);
   const [listError, setListError] = useState('');
@@ -34,32 +57,103 @@ export default function ServiceRequestsPage() {
   const [selectedRequest, setSelectedRequest] = useState(null);
   const [loadingDetails, setLoadingDetails] = useState(false);
 
-  // حالات تحديث الحالة، الإلغاء، والتقييم (US-303)
+  // حالات إجراءات الفني والعميل
   const [actionLoading, setActionLoading] = useState(false);
   const [actionFeedback, setActionFeedback] = useState(null);
   const [cancelPhone, setCancelPhone] = useState('');
+  const [reviewPhone, setReviewPhone] = useState('');
   const [ratingValue, setRatingValue] = useState(5);
   const [reviewComment, setReviewComment] = useState('');
+
+  // تحديث الفني المختار تلقائياً عند الانتقال من دليل الفنيين
+  useEffect(() => {
+    if (preselectedWorkerId && !isWorkerPortalRoute) {
+      setActiveTab('create');
+      setForm((prev) => ({ ...prev, worker_id: preselectedWorkerId }));
+    }
+  }, [preselectedWorkerId, isWorkerPortalRoute]);
+
+  // جلب قائمة الفنيين الموثقين من دليل الفنيين
+  useEffect(() => {
+    let active = true;
+    const loadVerifiedWorkers = async () => {
+      setLoadingWorkers(true);
+      try {
+        const res = await axiosClient.get('/workers');
+        const list = res.data?.data || [];
+        if (active) {
+          setVerifiedWorkers(list);
+          setForm((prev) => {
+            if (prev.worker_id) return prev;
+            return { ...prev, worker_id: list.length > 0 ? String(list[0].id) : '' };
+          });
+        }
+      } catch {
+        if (active) setVerifiedWorkers([]);
+      } finally {
+        if (active) setLoadingWorkers(false);
+      }
+    };
+
+    loadVerifiedWorkers();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const authHeaders = useMemo(
+    () =>
+      authToken
+        ? {
+            Authorization: `Bearer ${authToken}`,
+            Accept: 'application/json',
+          }
+        : { Accept: 'application/json' },
+    [authToken]
+  );
 
   const fetchRequests = async (phone = filterPhone, status = filterStatus) => {
     setLoadingList(true);
     setListError('');
     try {
-      const params = new URLSearchParams();
-      if (phone.trim()) params.append('client_phone', phone.trim());
-      if (status) params.append('status', status);
+      if (isWorkerPortalRoute) {
+        if (!isAuthenticatedWorker) {
+          setRequests([]);
+          setListError('يرجى تسجيل الدخول بحساب فني موثق لعرض الطلبات الواردة.');
+          setLoadingList(false);
+          return;
+        }
 
-      const queryString = params.toString() ? `?${params.toString()}` : '';
-      const response = await fetch(`${API_BASE}/service-requests${queryString}`);
-      const data = await response.json();
+        const params = {};
+        if (status) params.status = status;
 
-      if (response.ok && data.status) {
-        setRequests(data.data || []);
+        const res = await axiosClient.get('/worker/requests', {
+          params,
+          headers: authHeaders,
+        });
+
+        if (res.data?.status) {
+          setRequests(res.data.data || []);
+        } else {
+          setListError(res.data?.message || 'تعذر تحميل الطلبات الواردة.');
+        }
       } else {
-        setListError(data.message || 'تعذر تحميل قائمة الطلبات.');
+        const params = {};
+        if (phone.trim()) params.client_phone = phone.trim();
+        if (status) params.status = status;
+
+        const res = await axiosClient.get('/service-requests', { params });
+        if (res.data?.status) {
+          setRequests(res.data.data || []);
+        } else {
+          setListError(res.data?.message || 'تعذر تحميل قائمة الطلبات.');
+        }
       }
-    } catch {
-      setListError('تعذر الاتصال بالخادم. تأكد من تشغيل Laravel API.');
+    } catch (err) {
+      const msg =
+        err.response?.data?.message ||
+        'تعذر الاتصال بالخادم. تأكد من تشغيل الخادم ثم أعد المحاولة.';
+      setListError(msg);
     } finally {
       setLoadingList(false);
     }
@@ -69,19 +163,19 @@ export default function ServiceRequestsPage() {
     if (activeTab === 'list') {
       fetchRequests();
     }
-  }, [activeTab]);
+  }, [activeTab, isWorkerPortalRoute, isAuthenticatedWorker]);
 
   const handleViewDetails = async (id) => {
     setLoadingDetails(true);
     setActionFeedback(null);
     setCancelPhone('');
+    setReviewPhone('');
     setRatingValue(5);
     setReviewComment('');
     try {
-      const response = await fetch(`${API_BASE}/service-requests/${id}`);
-      const data = await response.json();
-      if (response.ok && data.status) {
-        setSelectedRequest(data.data);
+      const res = await axiosClient.get(`/service-requests/${id}`);
+      if (res.data?.status) {
+        setSelectedRequest(res.data.data);
       }
     } catch {
       const fallback = requests.find((item) => item.id === id);
@@ -91,38 +185,40 @@ export default function ServiceRequestsPage() {
     }
   };
 
-  // تحديث حالة الطلب (قبول / رفض / إكمال)
+  // تحديث حالة الطلب (متاح للفني المسجّل دخوله فقط)
   const handleStatusUpdate = async (newStatus) => {
-    if (!selectedRequest) return;
+    if (!selectedRequest || !isAuthenticatedWorker) return;
     setActionLoading(true);
     setActionFeedback(null);
 
     try {
-      const response = await fetch(`${API_BASE}/service-requests/${selectedRequest.id}/status`, {
-        method: 'PATCH',
-        headers: {
-          'Content-Type': 'application/json',
-          Accept: 'application/json',
-        },
-        body: JSON.stringify({ status: newStatus }),
-      });
-      const data = await response.json();
+      const res = await axiosClient.patch(
+        `/service-requests/${selectedRequest.id}/status`,
+        { status: newStatus },
+        { headers: authHeaders }
+      );
 
-      if (response.ok && data.status) {
-        setSelectedRequest(data.data);
-        setActionFeedback({ type: 'success', text: data.message });
+      if (res.data?.status) {
+        setSelectedRequest(res.data.data);
+        setActionFeedback({ type: 'success', text: res.data.message });
         fetchRequests();
       } else {
-        setActionFeedback({ type: 'error', text: data.message || 'تعذر تحديث حالة الطلب.' });
+        setActionFeedback({
+          type: 'error',
+          text: res.data?.message || 'تعذر تحديث حالة الطلب.',
+        });
       }
-    } catch {
-      setActionFeedback({ type: 'error', text: 'تعذر الاتصال بالخادم.' });
+    } catch (err) {
+      setActionFeedback({
+        type: 'error',
+        text: err.response?.data?.message || 'غير مصرح لك بتحديث حالة هذا الطلب.',
+      });
     } finally {
       setActionLoading(false);
     }
   };
 
-  // إلغاء الطلب من طرف العميل
+  // إلغاء الطلب من طرف العميل برقم هاتفه
   const handleCancelRequest = async (e) => {
     e.preventDefault();
     if (!selectedRequest) return;
@@ -130,32 +226,32 @@ export default function ServiceRequestsPage() {
     setActionFeedback(null);
 
     try {
-      const response = await fetch(`${API_BASE}/service-requests/${selectedRequest.id}/cancel`, {
-        method: 'PATCH',
-        headers: {
-          'Content-Type': 'application/json',
-          Accept: 'application/json',
-        },
-        body: JSON.stringify({ client_phone: cancelPhone }),
+      const res = await axiosClient.patch(`/service-requests/${selectedRequest.id}/cancel`, {
+        client_phone: cancelPhone,
       });
-      const data = await response.json();
 
-      if (response.ok && data.status) {
-        setSelectedRequest(data.data);
+      if (res.data?.status) {
+        setSelectedRequest(res.data.data);
         setCancelPhone('');
-        setActionFeedback({ type: 'success', text: data.message });
+        setActionFeedback({ type: 'success', text: res.data.message });
         fetchRequests();
       } else {
-        setActionFeedback({ type: 'error', text: data.message || 'تعذر إلغاء الطلب.' });
+        setActionFeedback({
+          type: 'error',
+          text: res.data?.message || 'تعذر إلغاء الطلب.',
+        });
       }
-    } catch {
-      setActionFeedback({ type: 'error', text: 'تعذر الاتصال بالخادم.' });
+    } catch (err) {
+      setActionFeedback({
+        type: 'error',
+        text: err.response?.data?.message || 'تعذر إلغاء الطلب. تحقق من رقم الهاتف.',
+      });
     } finally {
       setActionLoading(false);
     }
   };
 
-  // إرسال التقييم والتعليق بعد اكتمال الخدمة
+  // إرسال التقييم والتعليق بعد اكتمال الخدمة مع التحقق من رقم هاتف العميل
   const handleReviewSubmit = async (e) => {
     e.preventDefault();
     if (!selectedRequest) return;
@@ -163,29 +259,29 @@ export default function ServiceRequestsPage() {
     setActionFeedback(null);
 
     try {
-      const response = await fetch(`${API_BASE}/service-requests/${selectedRequest.id}/review`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Accept: 'application/json',
-        },
-        body: JSON.stringify({
-          rating: Number(ratingValue),
-          review_comment: reviewComment,
-        }),
+      const res = await axiosClient.post(`/service-requests/${selectedRequest.id}/review`, {
+        client_phone: reviewPhone,
+        rating: Number(ratingValue),
+        review_comment: reviewComment,
       });
-      const data = await response.json();
 
-      if (response.ok && data.status) {
-        setSelectedRequest(data.data);
+      if (res.data?.status) {
+        setSelectedRequest(res.data.data);
+        setReviewPhone('');
         setReviewComment('');
-        setActionFeedback({ type: 'success', text: data.message });
+        setActionFeedback({ type: 'success', text: res.data.message });
         fetchRequests();
       } else {
-        setActionFeedback({ type: 'error', text: data.message || 'تعذر إرسال التقييم.' });
+        setActionFeedback({
+          type: 'error',
+          text: res.data?.message || 'تعذر إرسال التقييم.',
+        });
       }
-    } catch {
-      setActionFeedback({ type: 'error', text: 'تعذر الاتصال بالخادم.' });
+    } catch (err) {
+      setActionFeedback({
+        type: 'error',
+        text: err.response?.data?.message || 'تعذر حفظ التقييم. تحقق من رقم هاتفك.',
+      });
     } finally {
       setActionLoading(false);
     }
@@ -203,47 +299,55 @@ export default function ServiceRequestsPage() {
     setFieldErrors({});
 
     try {
-      const response = await fetch(`${API_BASE}/service-requests`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Accept: 'application/json',
-        },
-        body: JSON.stringify({
-          ...form,
-          worker_id: Number(form.worker_id),
-        }),
+      const res = await axiosClient.post('/service-requests', {
+        ...form,
+        worker_id: Number(form.worker_id),
       });
 
-      const data = await response.json();
-
-      if (response.ok && data.status) {
-        setSubmitMessage({ type: 'success', text: data.message });
-        setForm({
-          worker_id: '1',
+      if (res.data?.status) {
+        setSubmitMessage({ type: 'success', text: res.data.message });
+        setForm((prev) => ({
+          worker_id: prev.worker_id,
           client_name: '',
           client_phone: '',
           problem_description: '',
           location: '',
-        });
+        }));
+        if (searchParams.get('worker_id')) {
+          setSearchParams({});
+        }
         fetchRequests();
       } else {
         setSubmitMessage({
           type: 'error',
-          text: data.message || 'يرجى التحقق من البيانات المدخلة.',
+          text: res.data?.message || 'يرجى التحقق من البيانات المدخلة.',
         });
-        if (data.errors) {
-          setFieldErrors(data.errors);
-        }
       }
-    } catch {
+    } catch (err) {
+      const data = err.response?.data;
       setSubmitMessage({
         type: 'error',
-        text: 'تعذر الاتصال بالخادم. تأكد من تشغيل Laravel على المنفذ 8000.',
+        text: data?.message || 'يرجى التحقق من البيانات المدخلة.',
       });
+      if (data?.errors) {
+        setFieldErrors(data.errors);
+      }
     } finally {
       setSubmitting(false);
     }
+  };
+
+  const formatWorkerLabel = (req) => {
+    if (req.worker?.name) {
+      const prof = req.worker?.profession?.name ? ` (${req.worker.profession.name})` : '';
+      return `${req.worker.name}${prof}`;
+    }
+    const found = verifiedWorkers.find((w) => Number(w.id) === Number(req.worker_id));
+    if (found) {
+      const prof = found.profession?.name ? ` (${found.profession.name})` : '';
+      return `${found.name}${prof}`;
+    }
+    return `فني معتمد #${req.worker_id}`;
   };
 
   const renderStatusBadge = (status) => {
@@ -272,55 +376,91 @@ export default function ServiceRequestsPage() {
   };
 
   return (
-    <div style={{ maxWidth: 880, margin: '0 auto', padding: '12px 0' }} dir="rtl">
-      {/* شريط التنقل بين تبويبي إنشاء طلب واستعراض الطلبات */}
-      <div
+    <div style={{ maxWidth: 940, margin: '0 auto', padding: '12px 0' }} dir="rtl">
+      {/* الهيدر العلوي الموحد بالهوية الكحلية للمنصة */}
+      <section
         style={{
-          display: 'flex',
-          gap: 10,
+          background: 'linear-gradient(135deg, #0f172a 0%, #1e3a8a 100%)',
+          color: '#ffffff',
+          borderRadius: 16,
+          padding: '24px 28px',
           marginBottom: 20,
-          background: '#f8fafc',
-          padding: 8,
-          borderRadius: 12,
-          border: '1px solid #e2e8f0',
+          boxShadow: '0 10px 25px rgba(15, 23, 42, 0.14)',
         }}
       >
-        <button
-          type="button"
-          onClick={() => setActiveTab('list')}
+        <span
           style={{
-            flex: 1,
-            padding: '10px 16px',
-            borderRadius: 8,
-            border: 'none',
-            cursor: 'pointer',
-            fontWeight: 700,
-            background: activeTab === 'list' ? '#0f766e' : 'transparent',
-            color: activeTab === 'list' ? '#ffffff' : '#334155',
+            display: 'inline-block',
+            background: 'rgba(255, 255, 255, 0.14)',
+            padding: '4px 12px',
+            borderRadius: 999,
+            fontSize: 13,
+            fontWeight: 600,
+            marginBottom: 10,
           }}
         >
-          📋 إدارة واستعراض الطلبات (US-302 & US-303)
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveTab('create')}
-          style={{
-            flex: 1,
-            padding: '10px 16px',
-            borderRadius: 8,
-            border: 'none',
-            cursor: 'pointer',
-            fontWeight: 700,
-            background: activeTab === 'create' ? '#0f766e' : 'transparent',
-            color: activeTab === 'create' ? '#ffffff' : '#334155',
-          }}
-        >
-          ➕ طلب صيانة جديد (US-301)
-        </button>
-      </div>
+          {isWorkerPortalRoute ? '🛠️ بوابة إدارة طلبات الفني' : '🏠 خدمات الصيانة والطلبات'}
+        </span>
+        <h1 style={{ margin: '0 0 8px', fontSize: 26, fontWeight: 800 }}>
+          {isWorkerPortalRoute ? 'الطلبات الواردة إليك' : 'طلبات الصيانة ومتابعة الخدمة'}
+        </h1>
+        <p style={{ margin: 0, color: '#cbd5e1', fontSize: 15, lineHeight: 1.6 }}>
+          {isWorkerPortalRoute
+            ? 'استعرض طلبات العملاء المسندة إليك، وحدّث حالة التنفيذ خطوة بخطوة.'
+            : 'قدّم طلب صيانة لفني موثق، أو تابع حالة طلباتك برقم هاتفك، أو قيّم الخدمة بعد اكتمالها.'}
+        </p>
+      </section>
 
-      {/* القسم الأول: استعراض الطلبات وإدارة حالتها وتقييمها (US-302 & US-303) */}
-      {activeTab === 'list' && (
+      {/* شريط التنقل بين استعراض الطلبات وإنشاء طلب جديد (يُخفى زر الإنشاء في بوابة الفني) */}
+      {!isWorkerPortalRoute && (
+        <div
+          style={{
+            display: 'flex',
+            gap: 10,
+            marginBottom: 20,
+            background: '#f8fafc',
+            padding: 8,
+            borderRadius: 12,
+            border: '1px solid #e2e8f0',
+          }}
+        >
+          <button
+            type="button"
+            onClick={() => setActiveTab('list')}
+            style={{
+              flex: 1,
+              padding: '11px 16px',
+              borderRadius: 8,
+              border: 'none',
+              cursor: 'pointer',
+              fontWeight: 700,
+              background: activeTab === 'list' ? '#1e3a8a' : 'transparent',
+              color: activeTab === 'list' ? '#ffffff' : '#334155',
+            }}
+          >
+            📋 متابعة واستعراض الطلبات
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('create')}
+            style={{
+              flex: 1,
+              padding: '11px 16px',
+              borderRadius: 8,
+              border: 'none',
+              cursor: 'pointer',
+              fontWeight: 700,
+              background: activeTab === 'create' ? '#1e3a8a' : 'transparent',
+              color: activeTab === 'create' ? '#ffffff' : '#334155',
+            }}
+          >
+            ➕ تقديم طلب صيانة جديد
+          </button>
+        </div>
+      )}
+
+      {/* القسم الأول: استعراض الطلبات وإدارتها */}
+      {(activeTab === 'list' || isWorkerPortalRoute) && (
         <div className="card">
           <div
             style={{
@@ -333,9 +473,13 @@ export default function ServiceRequestsPage() {
             }}
           >
             <div>
-              <h2 style={{ marginBottom: 4 }}>سجل طلبات الصيانة والخدمات</h2>
+              <h2 style={{ marginBottom: 4, color: '#0f172a' }}>
+                {isWorkerPortalRoute ? 'قائمة الطلبات المسندة إليك' : 'سجل طلبات الصيانة'}
+              </h2>
               <p style={{ color: 'var(--text-muted)', margin: 0 }}>
-                تابع حالة طلباتك، حدّث حالة التنفيذ، أو أضف تقييمك بعد اكتمال الخدمة.
+                {isWorkerPortalRoute
+                  ? 'اختر أي طلب لعرض تفاصيل المشكلة وتحديث حالة التنفيذ.'
+                  : 'ابحث برقم هاتفك لمتابعة طلباتك، إلغاء الطلب قبل التنفيذ، أو تقييم الخدمة المكتملة.'}
               </p>
             </div>
             <button
@@ -346,6 +490,7 @@ export default function ServiceRequestsPage() {
                 borderRadius: 8,
                 border: '1px solid #cbd5e1',
                 background: '#fff',
+                color: '#0f172a',
                 cursor: 'pointer',
                 fontWeight: 600,
               }}
@@ -367,18 +512,20 @@ export default function ServiceRequestsPage() {
               border: '1px solid #e2e8f0',
             }}
           >
-            <div>
-              <label style={{ display: 'block', fontSize: 13, marginBottom: 4, fontWeight: 600 }}>
-                بحث برقم هاتف العميل
-              </label>
-              <input
-                type="text"
-                value={filterPhone}
-                onChange={(e) => setFilterPhone(e.target.value)}
-                placeholder="مثال: 777123456"
-                style={{ width: '100%', padding: 8, borderRadius: 6, border: '1px solid #cbd5e1' }}
-              />
-            </div>
+            {!isWorkerPortalRoute && (
+              <div>
+                <label style={{ display: 'block', fontSize: 13, marginBottom: 4, fontWeight: 600 }}>
+                  بحث برقم هاتف العميل
+                </label>
+                <input
+                  type="text"
+                  value={filterPhone}
+                  onChange={(e) => setFilterPhone(e.target.value)}
+                  placeholder="مثال: 777123456"
+                  style={{ width: '100%', padding: 8, borderRadius: 6, border: '1px solid #cbd5e1' }}
+                />
+              </div>
+            )}
 
             <div>
               <label style={{ display: 'block', fontSize: 13, marginBottom: 4, fontWeight: 600 }}>
@@ -390,11 +537,12 @@ export default function ServiceRequestsPage() {
                 style={{ width: '100%', padding: 8, borderRadius: 6, border: '1px solid #cbd5e1' }}
               >
                 <option value="">جميع الحالات</option>
-                <option value="pending">قيد الانتظار (Pending)</option>
-                <option value="accepted">مقبول (Accepted)</option>
-                <option value="rejected">مرفوض (Rejected)</option>
-                <option value="completed">مكتمل (Completed)</option>
-                <option value="cancelled">ملغي (Cancelled)</option>
+                <option value="pending">قيد الانتظار</option>
+                <option value="accepted">مقبول</option>
+                <option value="in_progress">قيد التنفيذ</option>
+                <option value="rejected">مرفوض</option>
+                <option value="completed">مكتمل</option>
+                <option value="cancelled">ملغي</option>
               </select>
             </div>
 
@@ -402,8 +550,16 @@ export default function ServiceRequestsPage() {
               <button
                 type="button"
                 onClick={() => fetchRequests(filterPhone, filterStatus)}
-                className="nav-cta"
-                style={{ width: '100%', padding: '9px 16px' }}
+                style={{
+                  width: '100%',
+                  padding: '9px 16px',
+                  borderRadius: 8,
+                  border: 'none',
+                  background: '#1e3a8a',
+                  color: '#ffffff',
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                }}
               >
                 تطبيق التصفية
               </button>
@@ -440,7 +596,7 @@ export default function ServiceRequestsPage() {
                   style={{
                     border:
                       selectedRequest?.id === req.id
-                        ? '2px solid #0f766e'
+                        ? '2px solid #1e3a8a'
                         : '1px solid #e2e8f0',
                     borderRadius: 10,
                     padding: 16,
@@ -454,7 +610,7 @@ export default function ServiceRequestsPage() {
                 >
                   <div style={{ flex: 1, minWidth: 240 }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 6 }}>
-                      <strong style={{ fontSize: 16 }}>طلب #{req.id}</strong>
+                      <strong style={{ fontSize: 16, color: '#0f172a' }}>طلب #{req.id}</strong>
                       {renderStatusBadge(req.status)}
                       {req.rating && (
                         <span style={{ fontSize: 13, color: '#d97706', fontWeight: 700 }}>
@@ -462,11 +618,11 @@ export default function ServiceRequestsPage() {
                         </span>
                       )}
                     </div>
-                    <p style={{ margin: '0 0 4px', fontWeight: 600 }}>
+                    <p style={{ margin: '0 0 4px', fontWeight: 600, color: '#1e293b' }}>
                       العميل: {req.client_name} ({req.client_phone})
                     </p>
                     <p style={{ margin: '0 0 4px', color: '#475569', fontSize: 14 }}>
-                      الموقع: {req.location} | الفني رقم: #{req.worker_id}
+                      الموقع: {req.location} | الفني: <strong>{formatWorkerLabel(req)}</strong>
                     </p>
                     <p style={{ margin: 0, color: '#64748b', fontSize: 14 }}>
                       {req.problem_description.length > 90
@@ -481,9 +637,9 @@ export default function ServiceRequestsPage() {
                     style={{
                       padding: '8px 16px',
                       borderRadius: 8,
-                      border: '1px solid #0f766e',
-                      background: '#f0fdfa',
-                      color: '#0f766e',
+                      border: '1px solid #1e3a8a',
+                      background: '#eff6ff',
+                      color: '#1e3a8a',
                       fontWeight: 700,
                       cursor: 'pointer',
                     }}
@@ -497,15 +653,15 @@ export default function ServiceRequestsPage() {
             </div>
           )}
 
-          {/* بطاقة عرض التفاصيل الكاملة وإجراءات تحديث الحالة والإلغاء والتقييم (US-303) */}
+          {/* بطاقة عرض التفاصيل الكاملة */}
           {selectedRequest && (
             <div
               style={{
                 marginTop: 24,
                 padding: 20,
                 borderRadius: 12,
-                background: '#f0fdfa',
-                border: '1px solid #5eead4',
+                background: '#f8fafc',
+                border: '1px solid #bfdbfe',
               }}
             >
               <div
@@ -516,16 +672,16 @@ export default function ServiceRequestsPage() {
                   marginBottom: 12,
                 }}
               >
-                <h3 style={{ margin: 0, color: '#115e59' }}>
-                  تفاصيل وإدارة الطلب رقم #{selectedRequest.id}
+                <h3 style={{ margin: 0, color: '#0f172a' }}>
+                  تفاصيل الطلب رقم #{selectedRequest.id}
                 </h3>
                 <button
                   type="button"
                   onClick={() => setSelectedRequest(null)}
                   style={{
                     border: 'none',
-                    background: '#ccfbf1',
-                    color: '#115e59',
+                    background: '#e2e8f0',
+                    color: '#0f172a',
                     padding: '4px 10px',
                     borderRadius: 6,
                     cursor: 'pointer',
@@ -577,8 +733,8 @@ export default function ServiceRequestsPage() {
                   <div style={{ fontWeight: 700 }}>{selectedRequest.location}</div>
                 </div>
                 <div>
-                  <span style={{ fontSize: 13, color: '#475569' }}>رقم الفني المسؤول:</span>
-                  <div style={{ fontWeight: 700 }}>#{selectedRequest.worker_id}</div>
+                  <span style={{ fontSize: 13, color: '#475569' }}>الفني المسؤول:</span>
+                  <div style={{ fontWeight: 700 }}>{formatWorkerLabel(selectedRequest)}</div>
                 </div>
                 <div>
                   <span style={{ fontSize: 13, color: '#475569' }}>تاريخ الإرسال:</span>
@@ -605,130 +761,168 @@ export default function ServiceRequestsPage() {
                 <p style={{ margin: 0, lineHeight: 1.7 }}>{selectedRequest.problem_description}</p>
               </div>
 
-              {/* لوحة إجراءات الفني (تحديث الحالة) */}
-              {(selectedRequest.status === 'pending' || selectedRequest.status === 'accepted') && (
-                <div
-                  style={{
-                    background: '#ffffff',
-                    padding: 14,
-                    borderRadius: 8,
-                    border: '1px solid #cbd5e1',
-                    marginBottom: 14,
-                  }}
-                >
-                  <strong style={{ display: 'block', marginBottom: 8, color: '#0f172a' }}>
-                    🛠️ إجراءات الفني (تحديث حالة الطلب):
-                  </strong>
-                  <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-                    {selectedRequest.status === 'pending' && (
-                      <>
+              {/* لوحة إجراءات الفني: تظهر حصراً للفني المسجّل دخوله */}
+              {isAuthenticatedWorker &&
+                ['pending', 'accepted', 'in_progress'].includes(selectedRequest.status) && (
+                  <div
+                    style={{
+                      background: '#ffffff',
+                      padding: 14,
+                      borderRadius: 8,
+                      border: '1px solid #93c5fd',
+                      marginBottom: 14,
+                    }}
+                  >
+                    <strong style={{ display: 'block', marginBottom: 8, color: '#1e3a8a' }}>
+                      🛠️ إجراءات الفني (تحديث حالة التنفيذ):
+                    </strong>
+                    <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+                      {selectedRequest.status === 'pending' && (
+                        <>
+                          <button
+                            type="button"
+                            disabled={actionLoading}
+                            onClick={() => handleStatusUpdate('accepted')}
+                            style={{
+                              padding: '8px 16px',
+                              borderRadius: 8,
+                              border: 'none',
+                              background: '#1e3a8a',
+                              color: '#fff',
+                              fontWeight: 700,
+                              cursor: 'pointer',
+                            }}
+                          >
+                            ✓ قبول الطلب
+                          </button>
+                          <button
+                            type="button"
+                            disabled={actionLoading}
+                            onClick={() => handleStatusUpdate('rejected')}
+                            style={{
+                              padding: '8px 16px',
+                              borderRadius: 8,
+                              border: 'none',
+                              background: '#dc2626',
+                              color: '#fff',
+                              fontWeight: 700,
+                              cursor: 'pointer',
+                            }}
+                          >
+                            ✕ رفض الطلب
+                          </button>
+                        </>
+                      )}
+                      {selectedRequest.status === 'accepted' && (
+                        <>
+                          <button
+                            type="button"
+                            disabled={actionLoading}
+                            onClick={() => handleStatusUpdate('in_progress')}
+                            style={{
+                              padding: '8px 16px',
+                              borderRadius: 8,
+                              border: 'none',
+                              background: '#2563eb',
+                              color: '#fff',
+                              fontWeight: 700,
+                              cursor: 'pointer',
+                            }}
+                          >
+                            ⚙️ بدء التنفيذ (قيد التنفيذ)
+                          </button>
+                          <button
+                            type="button"
+                            disabled={actionLoading}
+                            onClick={() => handleStatusUpdate('completed')}
+                            style={{
+                              padding: '8px 16px',
+                              borderRadius: 8,
+                              border: 'none',
+                              background: '#16a34a',
+                              color: '#fff',
+                              fontWeight: 700,
+                              cursor: 'pointer',
+                            }}
+                          >
+                            ✅ إكمال الخدمة
+                          </button>
+                        </>
+                      )}
+                      {selectedRequest.status === 'in_progress' && (
                         <button
                           type="button"
                           disabled={actionLoading}
-                          onClick={() => handleStatusUpdate('accepted')}
+                          onClick={() => handleStatusUpdate('completed')}
                           style={{
                             padding: '8px 16px',
                             borderRadius: 8,
                             border: 'none',
-                            background: '#2563eb',
+                            background: '#16a34a',
                             color: '#fff',
                             fontWeight: 700,
                             cursor: 'pointer',
                           }}
                         >
-                          ✓ قبول الطلب
+                          ✅ إكمال الخدمة
                         </button>
-                        <button
-                          type="button"
-                          disabled={actionLoading}
-                          onClick={() => handleStatusUpdate('rejected')}
-                          style={{
-                            padding: '8px 16px',
-                            borderRadius: 8,
-                            border: 'none',
-                            background: '#dc2626',
-                            color: '#fff',
-                            fontWeight: 700,
-                            cursor: 'pointer',
-                          }}
-                        >
-                          ✕ رفض الطلب
-                        </button>
-                      </>
-                    )}
-                    {selectedRequest.status === 'accepted' && (
+                      )}
+                    </div>
+                  </div>
+                )}
+
+              {/* لوحة إلغاء الطلب للعميل */}
+              {!isWorkerPortalRoute &&
+                (selectedRequest.status === 'pending' || selectedRequest.status === 'accepted') && (
+                  <form
+                    onSubmit={handleCancelRequest}
+                    style={{
+                      background: '#fffbeb',
+                      padding: 14,
+                      borderRadius: 8,
+                      border: '1px solid #fde68a',
+                      marginBottom: 14,
+                    }}
+                  >
+                    <strong style={{ display: 'block', marginBottom: 6, color: '#92400e' }}>
+                      🚫 إلغاء الطلب (للعميل):
+                    </strong>
+                    <p style={{ margin: '0 0 10px', fontSize: 13, color: '#78350f' }}>
+                      أدخل رقم هاتفك المسجل في الطلب لتأكيد الإلغاء قبل بدء التنفيذ:
+                    </p>
+                    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                      <input
+                        type="text"
+                        value={cancelPhone}
+                        onChange={(e) => setCancelPhone(e.target.value)}
+                        placeholder="رقم هاتف العميل"
+                        required
+                        style={{
+                          flex: 1,
+                          minWidth: 180,
+                          padding: 8,
+                          borderRadius: 6,
+                          border: '1px solid #fcd34d',
+                        }}
+                      />
                       <button
-                        type="button"
+                        type="submit"
                         disabled={actionLoading}
-                        onClick={() => handleStatusUpdate('completed')}
                         style={{
                           padding: '8px 16px',
-                          borderRadius: 8,
+                          borderRadius: 6,
                           border: 'none',
-                          background: '#16a34a',
+                          background: '#b45309',
                           color: '#fff',
                           fontWeight: 700,
                           cursor: 'pointer',
                         }}
                       >
-                        ✅ إكمال الخدمة
+                        تأكيد إلغاء الطلب
                       </button>
-                    )}
-                  </div>
-                </div>
-              )}
-
-              {/* لوحة إلغاء الطلب من طرف العميل */}
-              {(selectedRequest.status === 'pending' || selectedRequest.status === 'accepted') && (
-                <form
-                  onSubmit={handleCancelRequest}
-                  style={{
-                    background: '#fffbeb',
-                    padding: 14,
-                    borderRadius: 8,
-                    border: '1px solid #fde68a',
-                    marginBottom: 14,
-                  }}
-                >
-                  <strong style={{ display: 'block', marginBottom: 6, color: '#92400e' }}>
-                    🚫 إلغاء الطلب (للعميل):
-                  </strong>
-                  <p style={{ margin: '0 0 10px', fontSize: 13, color: '#78350f' }}>
-                    أدخل رقم هاتفك المسجل في الطلب لتأكيد الإلغاء قبل اكتمال الخدمة:
-                  </p>
-                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                    <input
-                      type="text"
-                      value={cancelPhone}
-                      onChange={(e) => setCancelPhone(e.target.value)}
-                      placeholder="رقم هاتف العميل"
-                      required
-                      style={{
-                        flex: 1,
-                        minWidth: 180,
-                        padding: 8,
-                        borderRadius: 6,
-                        border: '1px solid #fcd34d',
-                      }}
-                    />
-                    <button
-                      type="submit"
-                      disabled={actionLoading}
-                      style={{
-                        padding: '8px 16px',
-                        borderRadius: 6,
-                        border: 'none',
-                        background: '#b45309',
-                        color: '#fff',
-                        fontWeight: 700,
-                        cursor: 'pointer',
-                      }}
-                    >
-                      تأكيد إلغاء الطلب
-                    </button>
-                  </div>
-                </form>
-              )}
+                    </div>
+                  </form>
+                )}
 
               {/* لوحة التقييم بعد اكتمال الخدمة (completed) */}
               {selectedRequest.status === 'completed' && (
@@ -756,59 +950,86 @@ export default function ServiceRequestsPage() {
                       )}
                     </div>
                   ) : (
-                    <form onSubmit={handleReviewSubmit}>
-                      <strong style={{ display: 'block', marginBottom: 8, color: '#0f172a' }}>
-                        ⭐ قيّم جودة الخدمة بعد الاكتمال:
-                      </strong>
-                      <div style={{ display: 'grid', gap: 10 }}>
-                        <div>
-                          <label style={{ display: 'block', fontSize: 13, marginBottom: 4 }}>
-                            التقييم (من 1 إلى 5 نجوم):
-                          </label>
-                          <select
-                            value={ratingValue}
-                            onChange={(e) => setRatingValue(e.target.value)}
+                    !isWorkerPortalRoute && (
+                      <form onSubmit={handleReviewSubmit}>
+                        <strong style={{ display: 'block', marginBottom: 8, color: '#0f172a' }}>
+                          ⭐ قيّم جودة الخدمة بعد الاكتمال:
+                        </strong>
+                        <div style={{ display: 'grid', gap: 10 }}>
+                          <div>
+                            <label style={{ display: 'block', fontSize: 13, marginBottom: 4 }}>
+                              رقم هاتف العميل للتحقق:
+                            </label>
+                            <input
+                              type="text"
+                              value={reviewPhone}
+                              onChange={(e) => setReviewPhone(e.target.value)}
+                              placeholder="أدخل رقم هاتفك المسجل في الطلب"
+                              required
+                              style={{
+                                width: '100%',
+                                padding: 8,
+                                borderRadius: 6,
+                                border: '1px solid #cbd5e1',
+                              }}
+                            />
+                          </div>
+                          <div>
+                            <label style={{ display: 'block', fontSize: 13, marginBottom: 4 }}>
+                              التقييم (من 1 إلى 5 نجوم):
+                            </label>
+                            <select
+                              value={ratingValue}
+                              onChange={(e) => setRatingValue(e.target.value)}
+                              style={{
+                                width: '100%',
+                                padding: 8,
+                                borderRadius: 6,
+                                border: '1px solid #cbd5e1',
+                              }}
+                            >
+                              <option value="5">5 - ممتاز جداً ⭐⭐⭐⭐⭐</option>
+                              <option value="4">4 - جيد جداً ⭐⭐⭐⭐</option>
+                              <option value="3">3 - جيد ⭐⭐⭐</option>
+                              <option value="2">2 - مقبول ⭐⭐</option>
+                              <option value="1">1 - ضعيف ⭐</option>
+                            </select>
+                          </div>
+                          <div>
+                            <label style={{ display: 'block', fontSize: 13, marginBottom: 4 }}>
+                              تعليقك على الخدمة (اختياري):
+                            </label>
+                            <textarea
+                              rows="2"
+                              value={reviewComment}
+                              onChange={(e) => setReviewComment(e.target.value)}
+                              placeholder="اكتب ملاحظاتك حول التزام الفني وجودة العمل..."
+                              style={{
+                                width: '100%',
+                                padding: 8,
+                                borderRadius: 6,
+                                border: '1px solid #cbd5e1',
+                              }}
+                            />
+                          </div>
+                          <button
+                            type="submit"
+                            disabled={actionLoading}
                             style={{
-                              width: '100%',
-                              padding: 8,
-                              borderRadius: 6,
-                              border: '1px solid #cbd5e1',
+                              padding: '10px 16px',
+                              borderRadius: 8,
+                              border: 'none',
+                              background: '#1e3a8a',
+                              color: '#ffffff',
+                              fontWeight: 700,
+                              cursor: 'pointer',
                             }}
                           >
-                            <option value="5">5 - ممتاز جداً ⭐⭐⭐⭐⭐</option>
-                            <option value="4">4 - جيد جداً ⭐⭐⭐⭐</option>
-                            <option value="3">3 - جيد ⭐⭐⭐</option>
-                            <option value="2">2 - مقبول ⭐⭐</option>
-                            <option value="1">1 - ضعيف ⭐</option>
-                          </select>
+                            إرسال التقييم
+                          </button>
                         </div>
-                        <div>
-                          <label style={{ display: 'block', fontSize: 13, marginBottom: 4 }}>
-                            تعليقك على الخدمة (اختياري):
-                          </label>
-                          <textarea
-                            rows="2"
-                            value={reviewComment}
-                            onChange={(e) => setReviewComment(e.target.value)}
-                            placeholder="اكتب ملاحظاتك حول التزام الفني وجودة العمل..."
-                            style={{
-                              width: '100%',
-                              padding: 8,
-                              borderRadius: 6,
-                              border: '1px solid #cbd5e1',
-                            }}
-                          />
-                        </div>
-                        <button
-                          type="submit"
-                          disabled={actionLoading}
-                          className="nav-cta"
-                          style={{ padding: '10px 16px', cursor: 'pointer' }}
-                        >
-                          إرسال التقييم
-                        </button>
-                      </div>
-                    </form>
+                      </form>
+                    )
                   )}
                 </div>
               )}
@@ -817,12 +1038,12 @@ export default function ServiceRequestsPage() {
         </div>
       )}
 
-      {/* القسم الثاني: إنشاء طلب صيانة جديد (US-301) */}
-      {activeTab === 'create' && (
+      {/* القسم الثاني: إنشاء طلب صيانة جديد للعميل */}
+      {!isWorkerPortalRoute && activeTab === 'create' && (
         <div className="card">
-          <h2 style={{ marginBottom: 8 }}>طلب خدمة صيانة أو عمل</h2>
+          <h2 style={{ marginBottom: 8, color: '#0f172a' }}>طلب خدمة صيانة أو عمل</h2>
           <p style={{ color: 'var(--text-muted)', marginBottom: 20 }}>
-            أدخل بياناتك ووصف المشكلة ليتم إرسال الطلب مباشرة إلى الفني المختص.
+            اختر الفني الموثق المناسب وأدخل بياناتك ووصف المشكلة ليتم إرسال الطلب مباشرة.
           </p>
 
           {submitMessage && (
@@ -843,17 +1064,25 @@ export default function ServiceRequestsPage() {
           <form onSubmit={handleSubmit} style={{ display: 'grid', gap: 16 }}>
             <div>
               <label style={{ display: 'block', marginBottom: 6, fontWeight: 600 }}>
-                رقم الفني (Worker ID)
+                اختر الفني الموثق
               </label>
-              <input
-                type="number"
+              <select
                 name="worker_id"
                 value={form.worker_id}
                 onChange={handleChange}
-                min="1"
                 required
+                disabled={loadingWorkers}
                 style={{ width: '100%', padding: 10, borderRadius: 8, border: '1px solid #cbd5e1' }}
-              />
+              >
+                <option value="">
+                  {loadingWorkers ? 'جارٍ تحميل قائمة الفنيين الموثقين...' : '-- اختر الفني المناسب --'}
+                </option>
+                {verifiedWorkers.map((worker) => (
+                  <option key={worker.id} value={worker.id}>
+                    {worker.name} — {worker.profession?.name || 'تخصص عام'} ({worker.region})
+                  </option>
+                ))}
+              </select>
               {fieldErrors.worker_id && (
                 <small style={{ color: '#dc2626' }}>{fieldErrors.worker_id[0]}</small>
               )}
@@ -932,8 +1161,16 @@ export default function ServiceRequestsPage() {
             <button
               type="submit"
               disabled={submitting}
-              className="nav-cta"
-              style={{ padding: '12px 20px', fontSize: 16, cursor: 'pointer' }}
+              style={{
+                padding: '12px 20px',
+                fontSize: 16,
+                borderRadius: 8,
+                border: 'none',
+                background: '#1e3a8a',
+                color: '#ffffff',
+                fontWeight: 700,
+                cursor: 'pointer',
+              }}
             >
               {submitting ? 'جاري إرسال الطلب...' : 'إرسال طلب الصيانة'}
             </button>
