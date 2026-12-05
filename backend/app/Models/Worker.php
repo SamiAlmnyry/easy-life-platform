@@ -20,6 +20,7 @@ class Worker extends Authenticatable
 
     public const AVAILABILITY_AVAILABLE = 'available';
     public const AVAILABILITY_BUSY = 'busy';
+    public const TOKEN_ABILITY = 'worker';
 
     protected $fillable = [
         'profession_id',

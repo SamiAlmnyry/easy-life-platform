@@ -160,6 +160,14 @@ export default function WorkerRegisterPage() {
                   {successData.worker.is_verified ? 'موثق' : 'بانتظار التوثيق'}
                 </div>
               )}
+              <div style={{ marginTop: 10 }}>
+                <Link
+                  to="/worker/login"
+                  style={{ color: '#065f46', fontWeight: 800, textDecoration: 'underline' }}
+                >
+                  ← الانتقال الآن إلى تسجيل دخول الفني
+                </Link>
+              </div>
             </div>
           )}
 
@@ -167,7 +175,7 @@ export default function WorkerRegisterPage() {
             <div className="alert-box alert-error">{generalError}</div>
           )}
 
-          <form onSubmit={handleSubmit} noValidate>
+          <form onSubmit={handleSubmit} noValidate autoComplete="off">
             <div className="form-grid">
               <div className="form-group">
                 <label className="form-label" htmlFor="name">
@@ -178,6 +186,7 @@ export default function WorkerRegisterPage() {
                   id="name"
                   name="name"
                   type="text"
+                  autoComplete="name"
                   className={`form-control ${errors.name ? 'is-invalid' : ''}`}
                   placeholder="مثال: أحمد صالح المعمري"
                   value={formData.name}
@@ -195,6 +204,8 @@ export default function WorkerRegisterPage() {
                   id="phone"
                   name="phone"
                   type="tel"
+                  dir="ltr"
+                  autoComplete="tel"
                   className={`form-control ${errors.phone ? 'is-invalid' : ''}`}
                   placeholder="مثال: 771234567"
                   value={formData.phone}
@@ -243,6 +254,7 @@ export default function WorkerRegisterPage() {
                   id="region"
                   name="region"
                   type="text"
+                  autoComplete="off"
                   className={`form-control ${errors.region ? 'is-invalid' : ''}`}
                   placeholder="مثال: صنعاء - شارع حدة"
                   value={formData.region}
@@ -260,6 +272,7 @@ export default function WorkerRegisterPage() {
                   id="password"
                   name="password"
                   type="password"
+                  autoComplete="new-password"
                   className={`form-control ${errors.password ? 'is-invalid' : ''}`}
                   placeholder="8 أحرف على الأقل"
                   value={formData.password}
@@ -279,6 +292,7 @@ export default function WorkerRegisterPage() {
                   id="password_confirmation"
                   name="password_confirmation"
                   type="password"
+                  autoComplete="new-password"
                   className="form-control"
                   placeholder="أعد كتابة كلمة المرور"
                   value={formData.password_confirmation}
@@ -415,12 +429,18 @@ export default function WorkerRegisterPage() {
             البحث إلا بعد اعتماده من الإدارة.
           </div>
 
-          <div style={{ marginTop: 18 }}>
+          <div style={{ marginTop: 18, display: 'flex', flexDirection: 'column', gap: 10 }}>
+            <Link
+              to="/worker/login"
+              style={{ color: 'var(--primary)', fontWeight: 800, fontSize: '0.94rem' }}
+            >
+              🔐 لديك حساب بالفعل؟ تسجيل الدخول إلى بوابة الفني
+            </Link>
             <Link
               to="/workers"
-              style={{ color: 'var(--primary)', fontWeight: 700, fontSize: '0.92rem' }}
+              style={{ color: 'var(--text-muted)', fontWeight: 700, fontSize: '0.9rem' }}
             >
-              ← العودة إلى صفحة الفنيين
+              ← العودة إلى دليل الفنيين
             </Link>
           </div>
         </aside>

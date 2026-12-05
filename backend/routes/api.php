@@ -4,7 +4,9 @@ use App\Http\Controllers\Api\AdminAuthController;
 use App\Http\Controllers\Api\PlatformController;
 use App\Http\Controllers\Api\ProfessionController;
 use App\Http\Controllers\Api\ServiceRequestController;
+use App\Http\Controllers\Api\WorkerAuthController;
 use App\Http\Controllers\Api\WorkerController;
+use App\Http\Middleware\EnsureWorkerAbility;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 
@@ -15,6 +17,19 @@ Route::get('/user', function (Request $request) {
 // نقطة البداية والصفحة الرئيسية للمنصة (US-101)
 Route::get('/home', [PlatformController::class, 'home']);
 
+// مصادقة الفنيين وبوابة الملف المهني المحمية (US-402): /api/worker
+Route::prefix('worker')->group(function () {
+    Route::post('/login', [WorkerAuthController::class, 'login']);
+
+    Route::middleware(['auth:sanctum', EnsureWorkerAbility::class])->group(function () {
+        Route::get('/me', [WorkerAuthController::class, 'me']);
+        Route::post('/logout', [WorkerAuthController::class, 'logout']);
+        Route::match(['put', 'patch'], '/profile', [WorkerController::class, 'updateMyProfile']);
+        Route::patch('/availability', [WorkerController::class, 'updateMyAvailability']);
+    });
+});
+
+// وحدة الفنيين والتوثيق والملف المهني (EPIC-02 & US-402): /api/workers
 // تسجيل دخول الإدارة (عام)
 Route::post('/admin/login', [AdminAuthController::class, 'login']);
 
@@ -46,9 +61,12 @@ Route::middleware(['auth:sanctum', 'admin.ability'])->group(function () {
 Route::prefix('workers')->group(function () {
     Route::get('/', [WorkerController::class, 'index']);
     Route::post('/register', [WorkerController::class, 'register']);
-    Route::get('/{worker}', [WorkerController::class, 'show'])->whereNumber('worker');
-    Route::match(['put', 'patch'], '/{worker}/profile', [WorkerController::class, 'updateProfile'])->whereNumber('worker');
-    Route::patch('/{worker}/availability', [WorkerController::class, 'updateAvailability'])->whereNumber('worker');
+
+    Route::middleware(['auth:sanctum', EnsureWorkerAbility::class])->group(function () {
+        Route::get('/{worker}', [WorkerController::class, 'show'])->whereNumber('worker');
+        Route::match(['put', 'patch'], '/{worker}/profile', [WorkerController::class, 'updateProfile'])->whereNumber('worker');
+        Route::patch('/{worker}/availability', [WorkerController::class, 'updateAvailability'])->whereNumber('worker');
+    });
 });
 
 // وحدة طلبات الصيانة والتقييم للعملاء والزوار (EPIC-03)

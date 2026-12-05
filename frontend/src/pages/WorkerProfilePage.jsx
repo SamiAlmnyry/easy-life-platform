@@ -1,6 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import axiosClient from '../api/axiosClient';
+import {
+  clearAuthSession,
+  getWorkerAuthHeaders,
+  updateStoredWorker,
+} from '../utils/workerAuth';
 import './WorkersVerification.css';
 import './WorkerProfilePage.css';
 
@@ -16,12 +21,9 @@ function formatDate(dateString) {
 }
 
 export default function WorkerProfilePage() {
-  const { workerId } = useParams();
   const navigate = useNavigate();
 
-  const [workersList, setWorkersList] = useState([]);
   const [professions, setProfessions] = useState([]);
-  const [selectedId, setSelectedId] = useState(workerId ? Number(workerId) : null);
   const [worker, setWorker] = useState(null);
 
   const [formData, setFormData] = useState({
@@ -35,8 +37,7 @@ export default function WorkerProfilePage() {
   const [avatarFile, setAvatarFile] = useState(null);
   const [avatarPreview, setAvatarPreview] = useState('');
 
-  const [loadingList, setLoadingList] = useState(true);
-  const [loadingProfile, setLoadingProfile] = useState(false);
+  const [loadingProfile, setLoadingProfile] = useState(true);
   const [savingProfile, setSavingProfile] = useState(false);
   const [togglingAvailability, setTogglingAvailability] = useState(false);
 
@@ -60,18 +61,29 @@ export default function WorkerProfilePage() {
     }
   }, []);
 
-  // جلب قائمة التخصصات وقائمة الحسابات النشطة عند فتح الصفحة
+  const handleUnauthorized = useCallback(
+    (message = 'انتهت جلستك أو تم تسجيل الخروج. يرجى تسجيل الدخول مجدداً.') => {
+      clearAuthSession();
+      navigate('/worker/login', {
+        replace: true,
+        state: { message },
+      });
+    },
+    [navigate]
+  );
+
+  // جلب بيانات الفني المسجّل دخوله مباشرة من /api/worker/me مع قائمة التخصصات
   useEffect(() => {
     let active = true;
 
-    const loadInitialData = async () => {
-      setLoadingList(true);
+    const loadAuthenticatedProfile = async () => {
+      setLoadingProfile(true);
       setFeedback({ type: '', text: '' });
 
       try {
-        const [profRes, workersRes] = await Promise.all([
+        const [profRes, meRes] = await Promise.all([
           axiosClient.get('/professions').catch(() => axiosClient.get('/home')),
-          axiosClient.get('/admin/workers', { params: { status: 'all' } }),
+          axiosClient.get('/worker/me', { headers: getWorkerAuthHeaders() }),
         ]);
 
         if (!active) return;
@@ -81,77 +93,34 @@ export default function WorkerProfilePage() {
           : profRes.data?.data || profRes.data?.professions || [];
         setProfessions(profList);
 
-        const activeWorkers = workersRes.data?.data || [];
-        setWorkersList(activeWorkers);
-
-        if (workerId) {
-          setSelectedId(Number(workerId));
-        } else if (activeWorkers.length > 0) {
-          const firstId = activeWorkers[0].id;
-          setSelectedId(firstId);
-          navigate(`/workers/${firstId}/profile`, { replace: true });
-        } else {
-          setSelectedId(null);
-          setWorker(null);
-        }
-      } catch (err) {
-        if (!active) return;
-        const msg =
-          err.response?.data?.message ||
-          'تعذّر تحميل بيانات الحسابات. تأكد من تشغيل خادم Laravel ثم أعد المحاولة.';
-        setFeedback({ type: 'error', text: msg });
-      } finally {
-        if (active) setLoadingList(false);
-      }
-    };
-
-    loadInitialData();
-    return () => {
-      active = false;
-    };
-  }, [workerId, navigate]);
-
-  // جلب تفاصيل الملف المهني من الخادم مباشرة لضمان عرض أحدث نسخة محفوظة عند إعادة التحميل
-  const fetchWorkerProfile = useCallback(
-    async (id) => {
-      if (!id) return;
-      setLoadingProfile(true);
-      setFieldErrors({});
-
-      try {
-        const res = await axiosClient.get(`/workers/${id}`);
-        const profile = res.data?.worker;
+        const profile = meRes.data?.worker;
         if (profile) {
           setWorker(profile);
+          updateStoredWorker(profile);
           hydrateForm(profile);
         }
       } catch (err) {
-        setWorker(null);
-        const msg =
-          err.response?.status === 404
-            ? 'تعذّر العثور على هذا الحساب (قد يكون محذوفاً من قِبل الإدارة).'
-            : err.response?.data?.message || 'حدث خطأ أثناء تحميل الملف المهني.';
-        setFeedback({ type: 'error', text: msg });
+        if (!active) return;
+        if (err.response?.status === 401 || err.response?.status === 403) {
+          handleUnauthorized(err.response?.data?.message);
+          return;
+        }
+        setFeedback({
+          type: 'error',
+          text:
+            err.response?.data?.message ||
+            'تعذّر تحميل بيانات ملفك المهني. تأكد من تشغيل خادم Laravel ثم أعد المحاولة.',
+        });
       } finally {
-        setLoadingProfile(false);
+        if (active) setLoadingProfile(false);
       }
-    },
-    [hydrateForm]
-  );
+    };
 
-  useEffect(() => {
-    if (selectedId) {
-      fetchWorkerProfile(selectedId);
-    }
-  }, [selectedId, fetchWorkerProfile]);
-
-  const handleSelectWorker = (nextId) => {
-    const numericId = Number(nextId);
-    if (!numericId || numericId === selectedId) return;
-    setFeedback({ type: '', text: '' });
-    setSelectedId(numericId);
-    navigate(`/workers/${numericId}/profile`);
-  };
+    loadAuthenticatedProfile();
+    return () => {
+      active = false;
+    };
+  }, [hydrateForm, handleUnauthorized]);
 
   const handleChange = (e) => {
     const { name, value } = e.target;
@@ -200,31 +169,29 @@ export default function WorkerProfilePage() {
         payload.append('experience_years', String(formData.experience_years || 0));
         payload.append('avatar', avatarFile);
 
-        res = await axiosClient.post(`/workers/${worker.id}/profile`, payload, {
-          headers: { 'Content-Type': 'multipart/form-data' },
+        res = await axiosClient.post('/worker/profile', payload, {
+          headers: getWorkerAuthHeaders({ 'Content-Type': 'multipart/form-data' }),
         });
       } else {
-        res = await axiosClient.patch(`/workers/${worker.id}/profile`, {
-          name: formData.name.trim(),
-          phone: formData.phone.trim(),
-          profession_id: Number(formData.profession_id),
-          region: formData.region.trim(),
-          bio: formData.bio.trim() || null,
-          experience_years: Number(formData.experience_years || 0),
-        });
+        res = await axiosClient.patch(
+          '/worker/profile',
+          {
+            name: formData.name.trim(),
+            phone: formData.phone.trim(),
+            profession_id: Number(formData.profession_id),
+            region: formData.region.trim(),
+            bio: formData.bio.trim() || null,
+            experience_years: Number(formData.experience_years || 0),
+          },
+          { headers: getWorkerAuthHeaders() }
+        );
       }
 
       const updated = res.data?.worker;
       if (updated) {
         setWorker(updated);
+        updateStoredWorker(updated);
         hydrateForm(updated);
-        setWorkersList((prev) =>
-          prev.map((item) =>
-            item.id === updated.id
-              ? { ...item, name: updated.name, profession: updated.profession }
-              : item
-          )
-        );
       }
 
       setFeedback({
@@ -232,6 +199,11 @@ export default function WorkerProfilePage() {
         text: res.data?.message || 'تم تحديث بيانات الملف المهني وحفظها بنجاح.',
       });
     } catch (err) {
+      if (err.response?.status === 401 || err.response?.status === 403) {
+        handleUnauthorized(err.response?.data?.message);
+        return;
+      }
+
       if (err.response?.status === 422 && err.response?.data?.errors) {
         const mapped = {};
         Object.entries(err.response.data.errors).forEach(([key, messages]) => {
@@ -260,13 +232,16 @@ export default function WorkerProfilePage() {
     setFeedback({ type: '', text: '' });
 
     try {
-      const res = await axiosClient.patch(`/workers/${worker.id}/availability`, {
-        availability_status: nextStatus,
-      });
+      const res = await axiosClient.patch(
+        '/worker/availability',
+        { availability_status: nextStatus },
+        { headers: getWorkerAuthHeaders() }
+      );
 
       const updated = res.data?.worker;
       if (updated) {
         setWorker(updated);
+        updateStoredWorker(updated);
       }
 
       setFeedback({
@@ -274,6 +249,11 @@ export default function WorkerProfilePage() {
         text: res.data?.message || 'تم تحديث حالة التوفر بنجاح.',
       });
     } catch (err) {
+      if (err.response?.status === 401 || err.response?.status === 403) {
+        handleUnauthorized(err.response?.data?.message);
+        return;
+      }
+
       setFeedback({
         type: 'error',
         text: err.response?.data?.message || 'حدث خطأ أثناء تحديث حالة التوفر.',
@@ -298,8 +278,8 @@ export default function WorkerProfilePage() {
     <div className="us203-page">
       <section className="us203-hero">
         <div className="us203-hero-content">
-          <span className="hero-badge">👤 لوحة إدارة الملف المهني</span>
-          <h1>الملف المهني وحالة التوفر</h1>
+          <span className="hero-badge">👤 لوحة إدارة الملف المهني المحمية</span>
+          <h1>{worker ? `مرحباً، ${worker.name}` : 'الملف المهني وحالة التوفر'}</h1>
           <p>
             حدّث بياناتك المهنية ومنطقة عملك ونبذتك التعريفية، وبدّل حالة توفرك بين
             متاح ومشغول في أي وقت لتبقى بياناتك محدثة أمام العملاء.
@@ -307,55 +287,31 @@ export default function WorkerProfilePage() {
         </div>
 
         <div className="us203-hero-actions">
+          <Link to="/worker/requests" className="btn btn-white">
+            📋 طلباتي الواردة
+          </Link>
           <Link to="/workers" className="btn btn-outline-white">
             معاينة دليل الفنيين
           </Link>
-          <Link to="/admin" className="btn btn-white">
-            لوحة الإدارة
-          </Link>
         </div>
       </section>
-
-      {workersList.length > 0 && (
-        <section className="us203-selector-bar">
-          <div className="us203-selector-info">
-            <h2>الحساب النشط</h2>
-            <p>اختر ملف الفني لعرض بياناته الحقيقية من قاعدة البيانات وتحديثها</p>
-          </div>
-
-          <div className="us203-selector-control">
-            <select
-              aria-label="اختيار ملف الفني"
-              className="us203-input"
-              value={selectedId || ''}
-              onChange={(e) => handleSelectWorker(e.target.value)}
-            >
-              {workersList.map((w) => (
-                <option key={w.id} value={w.id}>
-                  {w.name} — {w.profession?.name || 'بدون تخصص'}
-                </option>
-              ))}
-            </select>
-          </div>
-        </section>
-      )}
 
       {feedback.text && (
         <div className={`us203-alert ${feedback.type}`}>{feedback.text}</div>
       )}
 
-      {loadingList || loadingProfile ? (
+      {loadingProfile ? (
         <div className="us202-empty">
-          <h3>جارٍ تحميل بيانات الملف المهني...</h3>
+          <h3>جارٍ تحميل بيانات ملفك المهني...</h3>
           <p>يرجى الانتظار لحظات.</p>
         </div>
       ) : !worker ? (
         <div className="us202-empty">
-          <h3>لا يوجد ملف فني متاح حالياً</h3>
-          <p>سجّل حساب فني جديد أولاً ثم عُد إلى هذه الصفحة لإدارة ملفه المهني.</p>
+          <h3>تعذّر عرض الملف المهني</h3>
+          <p>يرجى تسجيل الدخول مجدداً للوصول إلى حسابك.</p>
           <div style={{ marginTop: 14 }}>
-            <Link to="/workers/register" className="us203-btn us203-btn-primary">
-              + تسجيل حساب فني جديد
+            <Link to="/worker/login" className="us203-btn us203-btn-primary">
+              تسجيل الدخول
             </Link>
           </div>
         </div>
@@ -416,6 +372,7 @@ export default function WorkerProfilePage() {
                   id="profile-name"
                   name="name"
                   type="text"
+                  autoComplete="name"
                   className="us203-input"
                   value={formData.name}
                   onChange={handleChange}
@@ -432,6 +389,7 @@ export default function WorkerProfilePage() {
                   name="phone"
                   type="text"
                   dir="ltr"
+                  autoComplete="tel"
                   className="us203-input"
                   value={formData.phone}
                   onChange={handleChange}
@@ -489,6 +447,7 @@ export default function WorkerProfilePage() {
                   id="profile-region"
                   name="region"
                   type="text"
+                  autoComplete="off"
                   className="us203-input"
                   placeholder="مثال: صنعاء - شارع حدة"
                   value={formData.region}
