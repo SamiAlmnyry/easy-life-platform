@@ -3,7 +3,7 @@ import Layout from './components/Layout';
 import ProtectedWorkerRoute from './components/ProtectedWorkerRoute';
 import WorkerLayout from './components/WorkerLayout';
 import AdminLayout from './components/AdminLayout';
-import Layout from './components/Layout';
+
 import AdminLoginPage from './pages/AdminLoginPage';
 import AdminVerificationPage from './pages/AdminVerificationPage';
 import HomePage from './pages/HomePage';
