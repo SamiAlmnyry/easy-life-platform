@@ -274,7 +274,11 @@ export default function WorkersDirectoryPage() {
                 </div>
               </div>
 
-              <Link to="/requests" className="us202-btn us202-btn-primary">
+              <Link
+                to={`/requests?worker_id=${worker.id}`}
+                state={{ selectedWorkerId: worker.id }}
+                className="us202-btn us202-btn-primary"
+              >
                 تقديم طلب صيانة
               </Link>
             </article>

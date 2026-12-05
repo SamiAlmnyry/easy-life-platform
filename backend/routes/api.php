@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Api\AdminAuthController;
 use App\Http\Controllers\Api\PlatformController;
 use App\Http\Controllers\Api\ProfessionController;
 use App\Http\Controllers\Api\ServiceRequestController;
@@ -29,6 +30,34 @@ Route::prefix('worker')->group(function () {
 });
 
 // وحدة الفنيين والتوثيق والملف المهني (EPIC-02 & US-402): /api/workers
+// تسجيل دخول الإدارة (عام)
+Route::post('/admin/login', [AdminAuthController::class, 'login']);
+
+// استعراض التخصصات للعامة والعملاء (للقراءة فقط)
+Route::get('/professions', [ProfessionController::class, 'index']);
+
+// مسارات الإدارة المحمية (تتطلب توكن Sanctum بصلاحية admin) — US-401
+Route::middleware(['auth:sanctum', 'admin.ability'])->group(function () {
+    Route::get('/admin/me', [AdminAuthController::class, 'me']);
+    Route::post('/admin/logout', [AdminAuthController::class, 'logout']);
+
+    // إدارة التخصصات والمهن (إضافة، تعديل، تعطيل، حذف)
+    Route::prefix('professions')->group(function () {
+        Route::post('/', [ProfessionController::class, 'store']);
+        Route::put('/{profession}', [ProfessionController::class, 'update']);
+        Route::patch('/{profession}/toggle', [ProfessionController::class, 'toggleStatus']);
+        Route::delete('/{profession}', [ProfessionController::class, 'destroy']);
+    });
+
+    // مراجعة وثائق وتوثيق وحذف حسابات الفنيين للإدارة (US-202 & US-203)
+    Route::prefix('admin/workers')->group(function () {
+        Route::get('/', [WorkerController::class, 'adminIndex']);
+        Route::patch('/{worker}/verification', [WorkerController::class, 'reviewVerification'])->whereNumber('worker');
+        Route::delete('/{worker}', [WorkerController::class, 'destroy'])->whereNumber('worker');
+    });
+});
+
+// وحدة الفنيين والتوثيق والملف المهني (EPIC-02): /api/workers
 Route::prefix('workers')->group(function () {
     Route::get('/', [WorkerController::class, 'index']);
     Route::post('/register', [WorkerController::class, 'register']);
@@ -40,26 +69,15 @@ Route::prefix('workers')->group(function () {
     });
 });
 
-// مراجعة وثائق وتوثيق وحذف حسابات الفنيين للإدارة (US-202 & US-203)
-Route::prefix('admin/workers')->group(function () {
-    Route::get('/', [WorkerController::class, 'adminIndex']);
-    Route::patch('/{worker}/verification', [WorkerController::class, 'reviewVerification'])->whereNumber('worker');
-    Route::delete('/{worker}', [WorkerController::class, 'destroy'])->whereNumber('worker');
-});
-
-// وحدة طلبات الصيانة والتقييم (EPIC-03): /api/service-requests
+// وحدة طلبات الصيانة والتقييم للعملاء والزوار (EPIC-03)
 Route::post('/service-requests', [ServiceRequestController::class, 'store']);
 Route::get('/service-requests', [ServiceRequestController::class, 'index']);
-Route::get('/service-requests/{id}', [ServiceRequestController::class, 'show']);
-Route::patch('/service-requests/{id}/status', [ServiceRequestController::class, 'updateStatus']);
-Route::patch('/service-requests/{id}/cancel', [ServiceRequestController::class, 'cancel']);
-Route::post('/service-requests/{id}/review', [ServiceRequestController::class, 'submitReview']);
+Route::get('/service-requests/{id}', [ServiceRequestController::class, 'show'])->whereNumber('id');
+Route::patch('/service-requests/{id}/cancel', [ServiceRequestController::class, 'cancel'])->whereNumber('id');
+Route::post('/service-requests/{id}/review', [ServiceRequestController::class, 'submitReview'])->whereNumber('id');
 
-// وحدة التخصصات والمهن (EPIC-01): /api/professions
-Route::prefix('professions')->group(function () {
-    Route::get('/', [ProfessionController::class, 'index']);
-    Route::post('/', [ProfessionController::class, 'store']);
-    Route::put('/{profession}', [ProfessionController::class, 'update']);
-    Route::patch('/{profession}/toggle', [ProfessionController::class, 'toggleStatus']);
-    Route::delete('/{profession}', [ProfessionController::class, 'destroy']);
+// مسارات الطلبات المحمية للفني المسجّل دخوله فقط (US-403)
+Route::middleware('auth:sanctum')->group(function () {
+    Route::get('/worker/requests', [ServiceRequestController::class, 'workerRequests']);
+    Route::patch('/service-requests/{id}/status', [ServiceRequestController::class, 'updateStatus'])->whereNumber('id');
 });

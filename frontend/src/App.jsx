@@ -2,9 +2,13 @@ import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import Layout from './components/Layout';
 import ProtectedWorkerRoute from './components/ProtectedWorkerRoute';
 import WorkerLayout from './components/WorkerLayout';
+import AdminLayout from './components/AdminLayout';
+import Layout from './components/Layout';
+import AdminLoginPage from './pages/AdminLoginPage';
 import AdminVerificationPage from './pages/AdminVerificationPage';
 import HomePage from './pages/HomePage';
 import ProfessionsPage from './pages/ProfessionsPage';
+import PublicProfessionsPage from './pages/PublicProfessionsPage';
 import ServiceRequestsPage from './pages/ServiceRequestsPage';
 import WorkerLoginPage from './pages/WorkerLoginPage';
 import WorkerProfilePage from './pages/WorkerProfilePage';
@@ -15,13 +19,23 @@ export default function App() {
   return (
     <BrowserRouter>
       <Routes>
-        {/* الواجهة العامة الحالية */}
+        {/* مسارات العملاء والزوار والفنيين */}
         <Route path="/" element={<Layout />}>
           <Route index element={<HomePage />} />
-          <Route path="professions" element={<ProfessionsPage />} />
+          <Route path="professions" element={<PublicProfessionsPage />} />
           <Route path="workers" element={<WorkersDirectoryPage />} />
           <Route path="requests" element={<ServiceRequestsPage />} />
-          <Route path="admin" element={<AdminVerificationPage />} />
+          <Route path="worker/requests" element={<ServiceRequestsPage />} />
+        </Route>
+
+        {/* بوابة تسجيل دخول الإدارة */}
+        <Route path="/admin/login" element={<AdminLoginPage />} />
+
+        {/* لوحة تحكم الإدارة المحمية (بقائمة جانبية مستقلة) */}
+        <Route path="/admin" element={<AdminLayout />}>
+          <Route index element={<Navigate to="/admin/professions" replace />} />
+          <Route path="professions" element={<ProfessionsPage />} />
+          <Route path="workers" element={<AdminVerificationPage />} />
         </Route>
 
         {/* بوابة الفنيين المستقلة (US-402) */}
