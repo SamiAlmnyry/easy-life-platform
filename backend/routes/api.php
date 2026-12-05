@@ -3,7 +3,9 @@
 use App\Http\Controllers\Api\PlatformController;
 use App\Http\Controllers\Api\ProfessionController;
 use App\Http\Controllers\Api\ServiceRequestController;
+use App\Http\Controllers\Api\WorkerAuthController;
 use App\Http\Controllers\Api\WorkerController;
+use App\Http\Middleware\EnsureWorkerAbility;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 
@@ -14,13 +16,28 @@ Route::get('/user', function (Request $request) {
 // نقطة البداية والصفحة الرئيسية للمنصة (US-101)
 Route::get('/home', [PlatformController::class, 'home']);
 
-// وحدة الفنيين والتوثيق والملف المهني (EPIC-02): /api/workers
+// مصادقة الفنيين وبوابة الملف المهني المحمية (US-402): /api/worker
+Route::prefix('worker')->group(function () {
+    Route::post('/login', [WorkerAuthController::class, 'login']);
+
+    Route::middleware(['auth:sanctum', EnsureWorkerAbility::class])->group(function () {
+        Route::get('/me', [WorkerAuthController::class, 'me']);
+        Route::post('/logout', [WorkerAuthController::class, 'logout']);
+        Route::match(['put', 'patch'], '/profile', [WorkerController::class, 'updateMyProfile']);
+        Route::patch('/availability', [WorkerController::class, 'updateMyAvailability']);
+    });
+});
+
+// وحدة الفنيين والتوثيق والملف المهني (EPIC-02 & US-402): /api/workers
 Route::prefix('workers')->group(function () {
     Route::get('/', [WorkerController::class, 'index']);
     Route::post('/register', [WorkerController::class, 'register']);
-    Route::get('/{worker}', [WorkerController::class, 'show'])->whereNumber('worker');
-    Route::match(['put', 'patch'], '/{worker}/profile', [WorkerController::class, 'updateProfile'])->whereNumber('worker');
-    Route::patch('/{worker}/availability', [WorkerController::class, 'updateAvailability'])->whereNumber('worker');
+
+    Route::middleware(['auth:sanctum', EnsureWorkerAbility::class])->group(function () {
+        Route::get('/{worker}', [WorkerController::class, 'show'])->whereNumber('worker');
+        Route::match(['put', 'patch'], '/{worker}/profile', [WorkerController::class, 'updateProfile'])->whereNumber('worker');
+        Route::patch('/{worker}/availability', [WorkerController::class, 'updateAvailability'])->whereNumber('worker');
+    });
 });
 
 // مراجعة وثائق وتوثيق وحذف حسابات الفنيين للإدارة (US-202 & US-203)
@@ -30,10 +47,7 @@ Route::prefix('admin/workers')->group(function () {
     Route::delete('/{worker}', [WorkerController::class, 'destroy'])->whereNumber('worker');
 });
 
-// نقاط التكامل المستقبلية لوحدات الفريق:
-// - وحدة التخصصات (EPIC-01): /api/professions
-// - وحدة الفنيين والتوثيق (EPIC-02): /api/workers
-// - وحدة طلبات الصيانة والتقييم (EPIC-03): /api/service-requests
+// وحدة طلبات الصيانة والتقييم (EPIC-03): /api/service-requests
 Route::post('/service-requests', [ServiceRequestController::class, 'store']);
 Route::get('/service-requests', [ServiceRequestController::class, 'index']);
 Route::get('/service-requests/{id}', [ServiceRequestController::class, 'show']);

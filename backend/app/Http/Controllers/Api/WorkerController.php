@@ -96,10 +96,14 @@ class WorkerController extends Controller
     }
 
     /**
-     * عرض بيانات الملف المهني للفني (US-203).
+     * عرض بيانات الملف المهني للفني بعد التحقق الصارم من ملكية الحساب (US-203 & US-402).
      */
-    public function show(Worker $worker): JsonResponse
+    public function show(Request $request, Worker $worker): JsonResponse
     {
+        if ($forbidden = $this->ensureWorkerOwnsProfile($request, $worker)) {
+            return $forbidden;
+        }
+
         $worker->load('profession:id,name');
 
         return response()->json([
@@ -109,10 +113,14 @@ class WorkerController extends Controller
     }
 
     /**
-     * تحديث البيانات المسموح بها في الملف المهني للفني مع منع تعديل حالة التوثيق (US-203).
+     * تحديث البيانات المسموح بها في الملف المهني للفني المالك فقط مع منع تعديل حالة التوثيق (US-203 & US-402).
      */
     public function updateProfile(UpdateWorkerProfileRequest $request, Worker $worker): JsonResponse
     {
+        if ($forbidden = $this->ensureWorkerOwnsProfile($request, $worker)) {
+            return $forbidden;
+        }
+
         $data = $request->validated();
 
         $allowedUpdates = array_intersect_key($data, array_flip([
@@ -146,10 +154,25 @@ class WorkerController extends Controller
     }
 
     /**
-     * تغيير حالة التوفر للفني بين متاح ومشغول (US-203).
+     * تحديث الملف المهني للفني المسجّل دخوله مباشرة عبر /api/worker/profile (US-402).
+     */
+    public function updateMyProfile(UpdateWorkerProfileRequest $request): JsonResponse
+    {
+        /** @var Worker $worker */
+        $worker = $request->user();
+
+        return $this->updateProfile($request, $worker);
+    }
+
+    /**
+     * تغيير حالة التوفر للفني المالك فقط بين متاح ومشغول (US-203 & US-402).
      */
     public function updateAvailability(UpdateWorkerAvailabilityRequest $request, Worker $worker): JsonResponse
     {
+        if ($forbidden = $this->ensureWorkerOwnsProfile($request, $worker)) {
+            return $forbidden;
+        }
+
         $data = $request->validated();
 
         $worker->availability_status = $data['availability_status'];
@@ -165,6 +188,17 @@ class WorkerController extends Controller
             'message' => "تم تحديث حالة التوفر بنجاح إلى: {$statusLabel}.",
             'worker' => $this->formatWorkerProfile($worker),
         ]);
+    }
+
+    /**
+     * تغيير حالة التوفر للفني المسجّل دخوله مباشرة عبر /api/worker/availability (US-402).
+     */
+    public function updateMyAvailability(UpdateWorkerAvailabilityRequest $request): JsonResponse
+    {
+        /** @var Worker $worker */
+        $worker = $request->user();
+
+        return $this->updateAvailability($request, $worker);
     }
 
     /**
@@ -266,7 +300,7 @@ class WorkerController extends Controller
     }
 
     /**
-     * حذف حساب فني مخالف من قِبل المدير مع حفظ سبب الحذف (Soft Delete - US-203).
+     * حذف حساب فني مخالف من قِبل المدير مع حفظ سبب الحذف وإلغاء توكناته (Soft Delete - US-203 & US-402).
      */
     public function destroy(RemoveWorkerAccountRequest $request, Worker $worker): JsonResponse
     {
@@ -277,6 +311,7 @@ class WorkerController extends Controller
             'availability_status' => Worker::AVAILABILITY_BUSY,
         ])->save();
 
+        $worker->tokens()->delete();
         $worker->delete();
 
         return response()->json([
@@ -288,6 +323,29 @@ class WorkerController extends Controller
                 'deleted_at' => $worker->deleted_at,
             ],
         ]);
+    }
+
+    private function ensureWorkerOwnsProfile(Request $request, Worker $worker): ?JsonResponse
+    {
+        $authUser = $request->user();
+
+        if (! $authUser) {
+            return response()->json([
+                'message' => 'يرجى تسجيل الدخول أولاً.',
+            ], 401);
+        }
+
+        if (
+            ! $authUser instanceof Worker
+            || ! $authUser->tokenCan(Worker::TOKEN_ABILITY)
+            || (int) $authUser->id !== (int) $worker->id
+        ) {
+            return response()->json([
+                'message' => 'غير مصرح لك بعرض أو تعديل ملف فني آخر.',
+            ], 403);
+        }
+
+        return null;
     }
 
     private function formatPublicWorker(Worker $worker): array

@@ -15,7 +15,7 @@ class UpdateWorkerProfileRequest extends FormRequest
 
     public function rules(): array
     {
-        $worker = $this->route('worker');
+        $worker = $this->route('worker') ?? $this->user();
         $workerId = $worker instanceof Worker ? $worker->id : $worker;
 
         return [

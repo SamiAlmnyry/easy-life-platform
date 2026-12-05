@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\Profession;
 use App\Models\Worker;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
 
 class WorkerProfileAndLifecycleTest extends TestCase
@@ -40,11 +41,18 @@ class WorkerProfileAndLifecycleTest extends TestCase
         ], $overrides));
     }
 
+    private function actingAsWorker(Worker $worker): void
+    {
+        Sanctum::actingAs($worker, [Worker::TOKEN_ABILITY]);
+    }
+
     public function test_worker_can_view_and_update_permitted_profile_fields_and_persist_changes(): void
     {
         $electrician = $this->createProfession('كهربائي منازل');
         $solar = $this->createProfession('مهندس طاقة شمسية');
         $worker = $this->createWorker($electrician);
+
+        $this->actingAsWorker($worker);
 
         $updateResponse = $this->patchJson("/api/workers/{$worker->id}/profile", [
             'name' => 'أحمد صالح المعمري',
@@ -62,7 +70,6 @@ class WorkerProfileAndLifecycleTest extends TestCase
             ->assertJsonPath('worker.region', 'صنعاء - شارع الستين')
             ->assertJsonPath('worker.experience_years', 7);
 
-        // التحقق من بقاء التعديلات عند إعادة تحميل الملف المهني
         $reloadResponse = $this->getJson("/api/workers/{$worker->id}");
 
         $reloadResponse->assertOk()
@@ -88,6 +95,8 @@ class WorkerProfileAndLifecycleTest extends TestCase
             'verification_status' => Worker::STATUS_PENDING,
             'reviewed_at' => null,
         ]);
+
+        $this->actingAsWorker($unverifiedWorker);
 
         $this->patchJson("/api/workers/{$unverifiedWorker->id}/profile", [
             'region' => 'عدن - كريتر',
@@ -116,6 +125,8 @@ class WorkerProfileAndLifecycleTest extends TestCase
             'availability_status' => Worker::AVAILABILITY_AVAILABLE,
         ]);
 
+        $this->actingAsWorker($worker);
+
         $this->patchJson("/api/workers/{$worker->id}/availability", [
             'availability_status' => Worker::AVAILABILITY_BUSY,
         ])->assertOk()
@@ -137,6 +148,8 @@ class WorkerProfileAndLifecycleTest extends TestCase
         $profession = $this->createProfession('نجار');
         $firstWorker = $this->createWorker($profession, ['phone' => '778000111']);
         $secondWorker = $this->createWorker($profession, ['phone' => '778000222']);
+
+        $this->actingAsWorker($secondWorker);
 
         $this->patchJson("/api/workers/{$secondWorker->id}/profile", [
             'phone' => $firstWorker->phone,
@@ -188,6 +201,7 @@ class WorkerProfileAndLifecycleTest extends TestCase
             ->assertJsonCount(1, 'data')
             ->assertJsonPath('data.0.id', $activeWorker->id);
 
+        $this->actingAsWorker($activeWorker);
         $this->getJson("/api/workers/{$violatingWorker->id}")->assertNotFound();
 
         // يظهر في تبويب الحسابات المحذوفة للإدارة مع سبب الحذف والعداد
